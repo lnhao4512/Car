@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+  <title>Xe Tránh Vật Cản — AI Giọng Nói</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --muted:#94a3b8; --acc:#3b82f6; --ok:#22c55e; --err:#ef4444; --warn:#f59e0b; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin:0; background:var(--bg); color:#f8fafc; padding:12px; max-width:520px; margin-inline:auto; user-select:none; -webkit-user-select:none; }
+    h2 { margin:6px 0 12px; font-size:20px; text-align:center; }
+    .card { background:var(--card); border-radius:14px; padding:12px; margin-bottom:12px; border:1px solid #334155; }
+    .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    input[type=text], select { flex:1; padding:10px; border-radius:10px; border:1px solid #475569; background:#0f172a; color:#fff; font-size:15px; }
+    button { border:0; border-radius:12px; padding:11px 14px; font-size:15px; font-weight:600; color:#fff; background:#334155; cursor:pointer; touch-action:manipulation; }
+    button:active { transform:scale(0.97); }
+    .primary { background:var(--acc); }
+    .ok { background:var(--ok); }
+    .err { background:var(--err); }
+    .warn { background:var(--warn); color:#111; }
+    .tabs { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px; }
+    .tabs button.active { background:var(--acc); }
+    .big-mic { width:100%; padding:20px; font-size:18px; border-radius:16px; background:linear-gradient(135deg,#2563eb,#7c3aed); margin-bottom:8px; }
+    .big-mic.rec { background:linear-gradient(135deg,#dc2626,#ea580c); animation:pulse 0.9s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.75} }
+    .pad { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:8px; }
+    .pad button { height:60px; font-size:20px; }
+    .chips { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:8px; }
+    .chip { background:#0f172a; border:1px solid #334155; border-radius:10px; padding:6px; text-align:center; font-size:13px; cursor:pointer; }
+    .chip.sel { border-color:var(--acc); background:#1d4ed8; }
+    .status { font-size:14px; color:var(--muted); margin-top:6px; line-height:1.4; }
+    .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; background:#334155; }
+    .hide { display:none; }
+  </style>
+</head>
+<body>
+  <h2>🎙️ Xe Tránh Vật Cản — AI Giọng Nói</h2>
+
+  <div class="card">
+    <div class="row">
+      <input id="espIp" type="text" placeholder="IP của ESP32 (vd: 192.168.1.50)">
+      <button class="primary" onclick="saveIp()">Kết nối xe</button>
+    </div>
+    <div id="connInfo" class="status">Đang kiểm tra trạng thái...</div>
+  </div>
+
+  <div class="tabs">
+    <button id="tCtrl" class="active" onclick="showTab('ctrl')">🎮 Điều khiển Giọng nói</button>
+    <button id="tTrain" onclick="showTab('train')">🧠 Thu âm & Train AI</button>
+  </div>
+
+  <!-- TAB 1: VOICE CONTROL -->
+  <div id="tabCtrl">
+    <div class="card">
+      <button id="btnHoldAi" class="big-mic" onpointerdown="startHoldAi(event)" onpointerup="stopHoldAi()" onpointercancel="stopHoldAi()">
+        🎙️ NHẤN GIỮ ĐỂ NÓI (AI Tự Train)
+      </button>
+      <div class="row" style="justify-content:space-between;margin:6px 0">
+        <button class="ok" style="flex:1" onclick="runWebSpeech()">🗣️ Nói câu dài (Web Speech)</button>
+        <label style="font-size:13px;color:var(--muted);display:flex;align-items:center;gap:4px">
+          <input id="chkCont" type="checkbox"> Chạy tới khi Dừng
+        </label>
+      </div>
+      <div id="aiResult" class="status">Sẵn sàng. Nhấn giữ nút trên để nói ("tiến", "lùi", "trái", "phải", "dừng", "né")...</div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <button style="flex:1" onclick="sendCar('m','ne',0)">🚧 Tự tránh vật cản</button>
+        <button class="err" style="flex:1" onclick="sendCar('c','s',0)">🛑 DỪNG</button>
+      </div>
+      <div class="pad">
+        <span></span>
+        <button onpointerdown="holdBtn('f')" onpointerup="stopBtn()" onpointercancel="stopBtn()">▲</button>
+        <span></span>
+        <button onpointerdown="holdBtn('l')" onpointerup="stopBtn()" onpointercancel="stopBtn()">◀</button>
+        <button class="err" onclick="sendCar('c','s',0)">■</button>
+        <button onpointerdown="holdBtn('r')" onpointerup="stopBtn()" onpointercancel="stopBtn()">▶</button>
+        <span></span>
+        <button onpointerdown="holdBtn('b')" onpointerup="stopBtn()" onpointercancel="stopBtn()">▼</button>
+        <span></span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <span style="font-size:13px">Tốc độ: <b id="spdVal">650</b></span>
+        <input type="range" min="450" max="1023" value="650" style="flex:1" oninput="spdVal.textContent=this.value" onchange="sendCar('v',this.value,0)">
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 2: COLLECT & TRAIN -->
+  <div id="tabTrain" class="hide">
+    <div class="card">
+      <div style="font-size:14px;font-weight:600">1. Chọn nhãn lệnh cần thu âm (khuyên 15–20 mẫu/nhãn):</div>
+      <div id="labelChips" class="chips"></div>
+      <button id="btnRecSample" class="big-mic" style="margin-top:10px" onclick="recordSample1200()">
+        🔴 BẤM ĐỂ THU MẪU 1.2 GIÂY
+      </button>
+      <div id="recInfo" class="status">Chọn nhãn rồi bấm nút đỏ, nói gọn từ khóa trong 1.2 giây.</div>
+    </div>
+
+    <div class="card">
+      <div style="font-size:14px;font-weight:600;margin-bottom:8px">2. Huấn luyện Mô hình AI (RandomForest / SVM / MLP):</div>
+      <button class="warn" style="width:100%" onclick="trainModel()">🚀 HUẤN LUYỆN MÔ HÌNH AI NGAY</button>
+      <div id="trainInfo" class="status">Chưa huấn luyện trong phiên này.</div>
+    </div>
+  </div>
+
+<script>
+const LABELS = [
+  {id:'tien', name:'Tiến'}, {id:'lui', name:'Lùi'},
+  {id:'trai', name:'Trái'}, {id:'phai', name:'Phải'},
+  {id:'dung', name:'Dừng'}, {id:'ne', name:'Né vật'},
+  {id:'noise', name:'Nhiễu nền'},
+];
+let selLabel = 'tien';
+let counts = {};
+let holdTimer = null;
+
+function showTab(t) {
+  tabCtrl.classList.toggle('hide', t !== 'ctrl');
+  tabTrain.classList.toggle('hide', t !== 'train');
+  tCtrl.classList.toggle('active', t === 'ctrl');
+  tTrain.classList.toggle('active', t === 'train');
+}
+
+function renderChips() {
+  labelChips.innerHTML = LABELS.map(l =>
+    `<div class="chip ${selLabel===l.id?'sel':''}" onclick="selLabel='${l.id}';renderChips()">
+      <div><b>${l.name}</b></div>
+      <div style="color:#cbd5e1">${counts[l.id]||0} mẫu</div>
+    </div>`
+  ).join('');
+}
+
+async function refreshStatus() {
+  const r = await fetch('/api/status').then(x => x.json());
+  if (!espIp.value) espIp.value = r.esp32_ip || '';
+  counts = r.counts || {};
+  renderChips();
+  const mdl = r.model_loaded ? `Đã tải (${r.model_name})` : 'Chưa train';
+  connInfo.innerHTML = `ESP32: <span class="badge">${r.esp32_ip}</span> • Model AI: <span class="badge">${mdl}</span>`;
+  if (r.report && r.report.models) {
+    const bm = r.report.best_model;
+    const acc = (r.report.models[bm].accuracy * 100).toFixed(1);
+    const baseAcc = (r.report.models.Baseline_DecisionTree.accuracy * 100).toFixed(1);
+    trainInfo.innerHTML = `Mô hình tốt nhất: <b>${bm}</b> — Accuracy: <b>${acc}%</b> (Baseline: ${baseAcc}%)`;
+  }
+}
+
+async function saveIp() {
+  connInfo.textContent = 'Đang ping ESP32...';
+  const r = await fetch('/api/set_car', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({esp32_ip: espIp.value})
+  }).then(x => x.json());
+  connInfo.textContent = r.ok ? `✅ Đã kết nối ESP32 (${r.esp32_ip})` : `⚠️ Lưu IP ${r.esp32_ip}, chưa ping được xe: ${r.error}`;
+}
+
+async function sendCar(kind, val, duration_ms=600) {
+  const r = await fetch('/api/car_cmd', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({kind, val, duration_ms})
+  }).then(x => x.json());
+  if (!r.ok) aiResult.textContent = '⚠️ ' + r.detail;
+}
+
+function holdBtn(c) {
+  clearInterval(holdTimer);
+  sendCar('c', c, 600);
+  holdTimer = setInterval(() => sendCar('c', c, 600), 220);
+}
+function stopBtn() {
+  if (holdTimer) { clearInterval(holdTimer); holdTimer = null; sendCar('c', 's', 0); }
+}
+
+// --- Web Audio API -> 16kHz PCM WAV encoder (no ffmpeg needed!) ---
+let audioCtx = null, mediaStream = null, recBuffers = [], recNode = null, isRecording = false;
+
+async function startMic() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error('Trình duyệt chặn micro! Hãy mở đúng link https://... và bấm Cho phép Micro.');
+  }
+  if (!mediaStream) {
+    mediaStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  }
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (audioCtx.state === 'suspended') await audioCtx.resume();
+  const src = audioCtx.createMediaStreamSource(mediaStream);
+  recNode = audioCtx.createScriptProcessor(4096, 1, 1);
+  recBuffers = [];
+  recNode.onaudioprocess = e => {
+    if (isRecording) recBuffers.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+  };
+  src.connect(recNode);
+  recNode.connect(audioCtx.destination);
+  isRecording = true;
+}
+
+function stopMicToWavBlob() {
+  isRecording = false;
+  if (recNode) { recNode.disconnect(); recNode = null; }
+  const inRate = audioCtx.sampleRate;
+  const totalLen = recBuffers.reduce((s, b) => s + b.length, 0);
+  const merged = new Float32Array(totalLen);
+  let off = 0;
+  for (const b of recBuffers) { merged.set(b, off); off += b.length; }
+  const outRate = 16000;
+  const ratio = inRate / outRate;
+  const outLen = Math.max(1, Math.floor(merged.length / ratio));
+  const down = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i++) down[i] = merged[Math.min(merged.length - 1, Math.floor(i * ratio))];
+  return encodeWav16(down, outRate);
+}
+
+function encodeWav16(samples, sr) {
+  const buf = new ArrayBuffer(44 + samples.length * 2);
+  const v = new DataView(buf);
+  const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  ws(0, 'RIFF'); v.setUint32(4, 36 + samples.length * 2, true); ws(8, 'WAVE');
+  ws(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  ws(36, 'data'); v.setUint32(40, samples.length * 2, true);
+  let p = 44;
+  for (let i = 0; i < samples.length; i++, p += 2) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    v.setInt16(p, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+  }
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+let holdAiActive = false;
+async function startHoldAi(e) {
+  e.preventDefault();
+  if (holdAiActive) return;
+  try {
+    await startMic();
+    holdAiActive = true;
+    btnHoldAi.classList.add('rec');
+    btnHoldAi.textContent = '🔴 ĐANG NGHE... (Thả tay để gửi)';
+  } catch (err) { aiResult.textContent = '⚠️ ' + err.message; }
+}
+
+async function stopHoldAi() {
+  if (!holdAiActive) return;
+  holdAiActive = false;
+  btnHoldAi.classList.remove('rec');
+  btnHoldAi.textContent = '🎙️ NHẤN GIỮ ĐỂ NÓI (AI Tự Train)';
+  const blob = stopMicToWavBlob();
+  aiResult.textContent = '⏳ AI đang nhận diện...';
+  const fd = new FormData();
+  fd.append('file', blob, 'cmd.wav');
+  fd.append('continuous', chkCont.checked ? 'true' : 'false');
+  const r = await fetch('/api/predict_audio', { method:'POST', body:fd }).then(x => x.json());
+  if (!r.ok) { aiResult.textContent = '⚠️ ' + r.error; return; }
+  const pct = (r.confidence * 100).toFixed(0);
+  aiResult.innerHTML = `AI đoán: <b>${r.label}</b> (${pct}%) → <b>${r.desc}</b>` + (r.car_msg ? ` [${r.car_msg}]` : '');
+}
+
+async function recordSample1200() {
+  try {
+    await startMic();
+    btnRecSample.classList.add('rec');
+    btnRecSample.textContent = `🔴 Đang thu "${selLabel}" (1.2s)...`;
+    setTimeout(async () => {
+      const blob = stopMicToWavBlob();
+      btnRecSample.classList.remove('rec');
+      btnRecSample.textContent = '🔴 BẤM ĐỂ THU MẪU 1.2 GIÂY';
+      const fd = new FormData();
+      fd.append('label', selLabel);
+      fd.append('file', blob, 'sample.wav');
+      const r = await fetch('/api/collect', { method:'POST', body:fd }).then(x => x.json());
+      counts = r.counts;
+      renderChips();
+      recInfo.textContent = `✅ Đã lưu ${r.saved}. Tổng "${selLabel}": ${counts[selLabel]} mẫu.`;
+    }, 1200);
+  } catch (err) { recInfo.textContent = '⚠️ ' + err.message; }
+}
+
+async function trainModel() {
+  trainInfo.textContent = '⏳ Đang trích xuất MFCC và huấn luyện...';
+  const r = await fetch('/api/train', { method:'POST' }).then(x => x.json());
+  if (!r.ok) { trainInfo.textContent = '⚠️ ' + r.error; return; }
+  const rep = r.report;
+  const rows = Object.entries(rep.models).map(([k,v]) =>
+    `${k===rep.best_model?'⭐ ':''}${k}: Acc ${(v.accuracy*100).toFixed(1)}% | F1 ${(v.macro_f1*100).toFixed(1)}%`
+  ).join('<br>');
+  trainInfo.innerHTML = `<b>✅ Huấn luyện xong (${rep.cv_folds}-fold CV)!</b><br>${rows}`;
+  refreshStatus();
+}
+
+function runWebSpeech() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { aiResult.textContent = '⚠️ Trình duyệt không hỗ trợ Web Speech API (dùng nút Giữ để nói AI ở trên).'; return; }
+  const rec = new SR();
+  rec.lang = 'vi-VN';
+  aiResult.textContent = '🗣️ Đang nghe câu tiếng Việt...';
+  rec.onresult = async ev => {
+    const text = ev.results[0][0].transcript;
+    const r = await fetch('/api/voice_text', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ text, continuous: chkCont.checked })
+    }).then(x => x.json());
+    aiResult.innerHTML = r.ok
+      ? `Nghe: "<i>${text}</i>" → <b>${r.parsed.desc}</b> [${r.car_msg}]`
+      : `Nghe: "<i>${text}</i>" → ⚠️ ${r.error}`;
+  };
+  rec.onerror = e => { aiResult.textContent = '⚠️ Lỗi Speech API: ' + e.error; };
+  rec.start();
+}
+
+refreshStatus();
+</script>
+</body>
+</html>
