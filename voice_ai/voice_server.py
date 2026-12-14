@@ -40,6 +40,7 @@ REPORT_PATH = BASE_DIR / "report.json"
 CERT_PATH = BASE_DIR / "cert.pem"
 KEY_PATH = BASE_DIR / "key.pem"
 CONFIG_PATH = BASE_DIR / "car_config.json"
+CUSTOM_PATH = BASE_DIR / "custom_objects.json"
 
 LABEL_MAP = {
     "tien": ("c", "f", 1500, "Tiến thẳng"),
@@ -411,6 +412,36 @@ def dashboard_page():
 
 class VisionReq(BaseModel):
     objects: list[dict] = Field(default_factory=list, max_length=50)
+
+
+class CustomObjectsReq(BaseModel):
+    samples: dict[str, list[list[float]]] = Field(default_factory=dict)   # ten vat -> cac vector dac trung anh
+
+
+@app.get("/api/vision/custom")
+def api_custom_get():
+    if CUSTOM_PATH.exists():
+        try:
+            return {"samples": json.loads(CUSTOM_PATH.read_text(encoding="utf-8"))}
+        except Exception:
+            pass
+    return {"samples": {}}
+
+
+@app.post("/api/vision/custom")
+def api_custom_save(req: CustomObjectsReq):
+    if len(req.samples) > 30:
+        raise HTTPException(400, "Toi da 30 vat")
+    clean = {}
+    for name, vecs in req.samples.items():
+        name = name.strip()[:40]
+        if not name or not vecs:
+            continue
+        if len(vecs) > 300 or any(len(v) != len(vecs[0]) or not (8 <= len(v) <= 4096) for v in vecs):
+            raise HTTPException(400, f"Du lieu khong hop le cho '{name}'")
+        clean[name] = [[round(x, 4) for x in v] for v in vecs]
+    CUSTOM_PATH.write_text(json.dumps(clean), encoding="utf-8")
+    return {"ok": True, "counts": {k: len(v) for k, v in clean.items()}}
 
 
 @app.get("/camera")

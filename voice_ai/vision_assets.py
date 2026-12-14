@@ -1,6 +1,6 @@
 """Tai thu vien + model nhan dien vat the (TensorFlow.js + COCO-SSD) ve static/vendor de chay offline tren dien thoai.
 
-Chi can chay 1 lan (server tu goi khi khoi dong). ~32 MB tai ve, ~19 MB luu lai. Khong commit vao git.
+Chi can chay 1 lan (server tu goi khi khoi dong). ~35 MB tai ve, ~36 MB luu lai. Khong commit vao git.
 Nguon: registry.npmjs.org (thu vien) va storage.googleapis.com (trong so model COCO-SSD, 80 loai vat the).
 """
 import io
@@ -16,11 +16,19 @@ MODEL_BASE = "https://storage.googleapis.com/tfjs-models/savedmodel/ssdlite_mobi
 PACKAGES = (
     ("@tensorflow/tfjs", "tfjs", "4.22.0", "package/dist/tf.min.js", "tf.min.js"),
     ("@tensorflow-models/coco-ssd", "coco-ssd", "2.2.3", "package/dist/coco-ssd.min.js", "coco-ssd.min.js"),
+    ("@tensorflow-models/mobilenet", "mobilenet", "2.1.1", "package/dist/mobilenet.min.js", "mobilenet.min.js"),
+    ("@tensorflow-models/knn-classifier", "knn-classifier", "1.2.6", "package/dist/knn-classifier.min.js",
+     "knn-classifier.min.js"),
+)
+# (thu muc dich, URL goc): COCO-SSD de phat hien 80 loai vat the, MobileNet v2 de "day vat moi" (dac trung anh)
+MODELS = (
+    ("coco", MODEL_BASE),
+    ("mobilenet", "https://storage.googleapis.com/tfjs-models/savedmodel/mobilenet_v2_1.0_224"),
 )
 
 
-def _model_files():
-    manifest = VENDOR / "coco" / "model.json"
+def _model_files(folder):
+    manifest = VENDOR / folder / "model.json"
     if not manifest.exists():
         return None
     paths = [p for g in json.loads(manifest.read_text(encoding="utf-8"))["weightsManifest"] for p in g["paths"]]
@@ -28,9 +36,10 @@ def _model_files():
 
 
 def is_ready() -> bool:
-    names = _model_files()
-    if not names or not all((VENDOR / "coco" / n).exists() for n in names):
-        return False
+    for folder, _ in MODELS:
+        names = _model_files(folder)
+        if not names or not all((VENDOR / folder / n).exists() for n in names):
+            return False
     return all((VENDOR / p[4]).exists() for p in PACKAGES)
 
 
@@ -51,15 +60,16 @@ def ensure_assets(log=print) -> bool:
             data = _get(f"{NPM}/{pkg}/-/{short}-{ver}.tgz", timeout=300)
             with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
                 (VENDOR / out).write_bytes(tf.extractfile(member).read())
-        coco = VENDOR / "coco"
-        coco.mkdir(exist_ok=True)
-        if not (coco / "model.json").exists():
-            log("[camera] Dang tai model COCO-SSD ...")
-            (coco / "model.json").write_bytes(_get(f"{MODEL_BASE}/model.json"))
-        for name in _model_files() or []:
-            if not (coco / name).exists():
-                log(f"[camera]   {name}")
-                (coco / name).write_bytes(_get(f"{MODEL_BASE}/{name}", timeout=300))
+        for folder, base in MODELS:
+            d = VENDOR / folder
+            d.mkdir(exist_ok=True)
+            if not (d / "model.json").exists():
+                log(f"[camera] Dang tai model {folder} ...")
+                (d / "model.json").write_bytes(_get(f"{base}/model.json"))
+            for name in _model_files(folder) or []:
+                if not (d / name).exists():
+                    log(f"[camera]   {folder}/{name}")
+                    (d / name).write_bytes(_get(f"{base}/{name}", timeout=300))
         log("[camera] Model nhan dien vat the san sang.")
         return is_ready()
     except Exception as e:  # mang chan, het dung luong, ...

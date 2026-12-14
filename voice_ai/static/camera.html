@@ -23,6 +23,10 @@
   .status.bad { color:#fca5a5; }
   .tags { display:flex; flex-wrap:wrap; gap:6px; min-height:34px; }
   .tag { background:#0f172a; border:1px solid var(--line); border-radius:999px; padding:5px 12px; font-size:15px; font-weight:600; }
+  input[type=text] { background:#0f172a; color:#fff; border:1px solid #475569; border-radius:10px; padding:10px; font-size:15px; flex:1; min-width:140px; }
+  .tag.mine { border-color:#a78bfa; background:#2e1065; }
+  .item { display:flex; justify-content:space-between; align-items:center; background:#0f172a; border:1px solid var(--line); border-radius:10px; padding:6px 10px; margin-top:6px; font-size:14px; }
+  .item button { padding:4px 10px; background:#7f1d1d; }
   ol { margin:6px 0 0; padding-left:22px; font-size:13px; max-height:170px; overflow:auto; color:#cbd5e1; }
 </style>
 </head>
@@ -46,6 +50,18 @@
 <div class="card">
   <b>Đang thấy</b>
   <div id="now" class="tags"></div>
+</div>
+
+<div class="card">
+  <b>🧠 Dạy vật mới</b>
+  <div class="status" style="margin:4px 0">Bật camera, hướng vào vật cần dạy, đặt tên rồi <b>giữ</b> nút chụp để lấy nhiều mẫu (xoay vật, đổi góc, ~30 mẫu/vật). Hãy dạy thêm một nhãn <b>"Nền"</b> khi camera không thấy vật nào. Cần ít nhất 2 nhãn để nhận diện.</div>
+  <div class="row">
+    <input id="teachName" type="text" placeholder="Tên vật (vd: Cốc của tôi)" maxlength="40">
+    <button id="btnShot" class="primary" style="touch-action:none">📸 Giữ để chụp</button>
+  </div>
+  <div id="teachMsg" class="status"></div>
+  <div id="taught"></div>
+  <div class="row"><button class="err" onclick="clearAllTaught()">🗑 Xóa tất cả vật đã dạy</button></div>
 </div>
 
 <div class="card">
@@ -75,17 +91,90 @@ window.detector = () => model;   // dung cho kiem thu
 function say(t, bad) { $('status').textContent = t; $('status').className = 'status' + (bad ? ' bad' : ''); }
 function loadScript(src) { return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Không tải được ' + src)); document.head.appendChild(s); }); }
 
+let tfReady = null;
+function ensureTf() {
+  if (!tfReady) tfReady = (async () => {
+    const st = await fetch('/api/vision/assets').then(r => r.json());
+    if (!st.ready) throw new Error('Server chưa có model nhận diện. Hãy chạy "python voice_ai/vision_assets.py" trên laptop (cần Internet) rồi tải lại trang.');
+    await loadScript('/static/vendor/tf.min.js');
+    try { await tf.setBackend('webgl'); } catch { await tf.setBackend('cpu'); }
+  })().catch(e => { tfReady = null; throw e; });
+  return tfReady;
+}
 async function loadModel() {
   if (model) return model;
   say('⏳ Đang nạp model nhận diện (lần đầu mất vài giây)...');
-  const st = await fetch('/api/vision/assets').then(r => r.json());
-  if (!st.ready) throw new Error('Server chưa có model nhận diện. Hãy chạy "python voice_ai/vision_assets.py" trên laptop (cần Internet) rồi tải lại trang.');
-  await loadScript('/static/vendor/tf.min.js');
+  await ensureTf();
   await loadScript('/static/vendor/coco-ssd.min.js');
-  try { await tf.setBackend('webgl'); } catch { await tf.setBackend('cpu'); }
   model = await cocoSsd.load({modelUrl: '/static/vendor/coco/model.json'});
   return model;
 }
+
+// ===== Day vat moi: dac trung MobileNet + KNN (hoc ngay tren dien thoai, luu tren server) =====
+let mob = null, knn = null, samples = {}, customReady = null, saveTimer = null;
+const taughtLoaded = fetch('/api/vision/custom').then(r => r.json()).then(j => { samples = j.samples || {}; renderTaught(); }).catch(() => {});
+function ensureCustom() {
+  if (!customReady) customReady = (async () => {
+    await ensureTf(); await taughtLoaded;
+    await loadScript('/static/vendor/mobilenet.min.js'); await loadScript('/static/vendor/knn-classifier.min.js');
+    mob = await mobilenet.load({version: 2, alpha: 1.0, modelUrl: '/static/vendor/mobilenet/model.json'});
+    knn = knnClassifier.create();
+    for (const [label, vecs] of Object.entries(samples)) vecs.forEach(v => { const t = tf.tensor2d([v]); knn.addExample(t, label); t.dispose(); });
+  })().catch(e => { customReady = null; throw e; });
+  return customReady;
+}
+function taughtCount() { return Object.keys(samples).length; }
+function renderTaught() {
+  const box = $('taught'); box.textContent = '';
+  Object.entries(samples).forEach(([name, v]) => {
+    const d = document.createElement('div'); d.className = 'item';
+    const t = document.createElement('span'); t.textContent = `${name} — ${v.length} mẫu`;
+    const b = document.createElement('button'); b.textContent = '✕'; b.onclick = () => removeTaught(name);
+    d.append(t, b); box.appendChild(d);
+  });
+}
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => fetch('/api/vision/custom', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({samples})}).catch(() => {}), 600);
+}
+async function capture(label, src) {
+  await ensureCustom();
+  const e = tf.tidy(() => mob.infer(src || vid, true));
+  samples[label] = samples[label] || [];
+  samples[label].push(Array.from(await e.data()));
+  knn.addExample(e, label); e.dispose();
+}
+async function removeTaught(name) { await ensureCustom(); knn.clearClass(name); delete samples[name]; renderTaught(); scheduleSave(); }
+async function clearAllTaught() {
+  if (!taughtCount() || !confirm('Xóa tất cả vật đã dạy?')) return;
+  await ensureCustom(); knn.clearAllClasses(); samples = {}; renderTaught(); scheduleSave();
+}
+async function classifyCustom(src) {
+  if (!customReady || !knn || taughtCount() < 2) return null;
+  const e = tf.tidy(() => mob.infer(src || vid, true));
+  try { const r = await knn.predictClass(e, 5); return {label: r.label, score: r.confidences[r.label]}; }
+  finally { e.dispose(); }
+}
+let burst = null, shooting = false;
+async function shootOnce(name) {
+  if (shooting) return; shooting = true;
+  try { await capture(name); renderTaught(); $('teachMsg').textContent = `Đã chụp ${samples[name].length} mẫu cho "${name}"`; }
+  catch (e) { $('teachMsg').textContent = '⚠️ ' + e.message; stopShoot(); }
+  finally { shooting = false; }
+}
+function startShoot(ev) {
+  ev.preventDefault();
+  const name = $('teachName').value.trim();
+  if (!name) { $('teachMsg').textContent = '⚠️ Hãy nhập tên vật trước.'; return; }
+  if (!running) { $('teachMsg').textContent = '⚠️ Hãy bật camera trước.'; return; }
+  if (!customReady) $('teachMsg').textContent = '⏳ Đang nạp model học vật mới...';
+  shootOnce(name); burst = setInterval(() => { if ((samples[name] || []).length < 300) shootOnce(name); }, 250);
+}
+function stopShoot() { if (burst) { clearInterval(burst); burst = null; scheduleSave(); } }
+['pointerup', 'pointercancel', 'pointerleave'].forEach(n => $('btnShot').addEventListener(n, stopShoot));
+$('btnShot').addEventListener('pointerdown', startShoot);
+window.__teach = capture; window.__classify = classifyCustom;   // dung cho kiem thu
 
 async function startCam() {
   try {
@@ -118,14 +207,14 @@ async function loop() {
       if (vid.videoWidth) {
         const min = $('minScore').value / 100;
         const preds = (await model.detect(vid, 20)).filter(p => p.score >= min);
-        render(preds);
+        render(preds, await classifyCustom());
       }
     } catch (e) { say('⚠️ Lỗi nhận diện: ' + e.message, true); running = false; break; }
     await new Promise(r => setTimeout(r, Math.max(30, 150 - (performance.now() - t0))));
   }
 }
 
-function render(preds) {
+function render(preds, mine) {
   cv.width = vid.videoWidth; cv.height = vid.videoHeight;
   const x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height);
   const fs = Math.max(14, Math.round(cv.width / 28)); x.font = `bold ${fs}px sans-serif`; x.textBaseline = 'top';
@@ -141,6 +230,11 @@ function render(preds) {
   const names = Object.keys(counts);
   $('now').textContent = '';
   names.forEach(n => { const s = document.createElement('span'); s.className = 'tag'; s.textContent = counts[n] > 1 ? `${n} ×${counts[n]}` : n; $('now').appendChild(s); });
+  const myName = mine && mine.score >= 0.6 && mine.label.toLowerCase() !== 'nền' ? mine.label : null;
+  if (myName) {
+    const s = document.createElement('span'); s.className = 'tag mine'; s.textContent = `🧠 ${myName} ${Math.round(mine.score * 100)}%`; $('now').appendChild(s);
+    names.push(myName);
+  }
   if (!names.length) $('now').textContent = '—';
   const now = Date.now();
   names.forEach(n => {
@@ -153,7 +247,8 @@ function render(preds) {
   if (now - lastReport > 1000) {
     lastReport = now;
     fetch('/api/vision/report', {method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({objects: preds.map(p => ({label: p.class, vi: vi(p.class), score: +p.score.toFixed(3)}))})}).catch(() => {});
+      body: JSON.stringify({objects: preds.map(p => ({label: p.class, vi: vi(p.class), score: +p.score.toFixed(3)}))
+        .concat(myName ? [{label: myName, vi: myName, score: +mine.score.toFixed(3)}] : [])})}).catch(() => {});
   }
 }
 </script>

@@ -168,3 +168,15 @@ def test_camera_page_and_static_assets(client):
 def test_vision_assets_not_ready_when_missing(monkeypatch, tmp_path):
     monkeypatch.setattr(vs.vision_assets, "VENDOR", tmp_path)
     assert vs.vision_assets.is_ready() is False
+
+
+def test_custom_objects_roundtrip_and_validation(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(vs, "CUSTOM_PATH", tmp_path / "custom.json")
+    assert client.get("/api/vision/custom").json() == {"samples": {}}
+    vec = [0.1234567] * 16
+    r = client.post("/api/vision/custom", json={"samples": {"Cốc của tôi": [vec, vec], "": [vec]}})
+    assert r.json() == {"ok": True, "counts": {"Cốc của tôi": 2}}
+    got = client.get("/api/vision/custom").json()["samples"]
+    assert got["Cốc của tôi"][0][0] == 0.1235            # lam tron 4 chu so
+    assert client.post("/api/vision/custom", json={"samples": {"a": [[1.0] * 16, [1.0] * 8]}}).status_code == 400
+    assert client.post("/api/vision/custom", json={"samples": {"a": [[1.0, 2.0]]}}).status_code == 400

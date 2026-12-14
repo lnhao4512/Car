@@ -63,4 +63,8 @@ Mở `https://<IP_LAPTOP>:8443/camera` **trên điện thoại** → *Bật came
 
 - Lần đầu chạy server sẽ tự tải thư viện + model (~32 MB, cần Internet) vào `static/vendor/` (không commit lên git). Có thể tải trước bằng `python voice_ai/vision_assets.py`. Sau đó điện thoại không cần Internet.
 - Nút *Đổi camera* chuyển camera sau/trước; thanh trượt chỉnh độ tin cậy tối thiểu.
-- Model chỉ biết 80 loại COCO. Muốn nhận diện đồ vật riêng (ví dụ một món đồ chơi cụ thể) cần train model riêng (ví dụ Teachable Machine hoặc YOLO).
+- Model COCO chỉ biết 80 loại có sẵn. Với **đồ vật riêng của bạn**, dùng khung **🧠 Dạy vật mới** ngay trên trang camera:
+  1. Bật camera, hướng vào vật, gõ tên (vd "Cốc của tôi"), **giữ** nút *📸 Giữ để chụp* và xoay vật/đổi góc (~30 mẫu/vật).
+  2. Dạy thêm nhãn **"Nền"** (camera không thấy vật nào) và ít nhất 1 vật nữa. Cần ≥ 2 nhãn mới nhận diện.
+  3. Học xong ngay trên điện thoại (đặc trưng MobileNet v2 + KNN, không cần GPU). Dữ liệu lưu ở `voice_ai/custom_objects.json` nên không mất khi tải lại trang. Vật đã dạy hiện thành thẻ tím 🧠 cùng độ tin cậy.
+  - Mẹo: chụp ở đúng nơi/ánh sáng sẽ dùng; mỗi vật nên có mẫu từ nhiều khoảng cách. Phương pháp này nhận diện **cả khung hình** (không vẽ khung quanh vật); muốn khoanh vùng riêng cần train YOLO trên máy có GPU.
