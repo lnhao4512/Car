@@ -6,7 +6,7 @@ CHE_DO = "wifi": xe vao Wi-Fi WIFI_TEN, Shell in ra dia chi de mo tren dien thoa
 from machine import Pin, PWM, time_pulse_us
 from time import sleep, sleep_ms, sleep_us, ticks_ms, ticks_diff
 
-CHE_DO = "us_phai"        # "wifi" | "motor" | "cambien" | "us_giua" | "us_trai" | "us_phai" | "ne"
+CHE_DO = "wifi"        # "wifi" | "motor" | "cambien" | "us_giua" | "us_trai" | "us_phai" | "ne"
 
 # ----- Wi-Fi nha (chi 2.4GHz). Dien mat khau vao giua 2 dau nhay -----
 WIFI_TEN = "TEN_WIFI"
@@ -23,6 +23,7 @@ TOC_RE = 850           # Tang luc quay tai cho thang ma sat mat san
 KHOANG_CACH_DUNG = 10  # cm (cam bien Giua - du khoang cach phanh/quay dau)
 KHOANG_CACH_CANH = 10  # cm (2 cam bien cheo Trai/Phai)
 T_QUAY = 0.55          # giay de quay khoang 90 do
+TI_LE_RE = 0.45        # tien + re: banh phia trong quay bang ti le nay x toc do (0 = xoay quanh banh trong)
 
 # ----- chan -----
 ena = PWM(Pin(25), freq=1000, duty=0)
@@ -38,7 +39,13 @@ US_PHAI = (Pin(18, Pin.OUT, value=0), Pin(35, Pin.IN))   # D18 / D35
 def _banh(en, a, b, toc):
     a.value(toc > 0)
     b.value(toc < 0)
-    en.duty(min(abs(toc), 1023))
+    en.duty(min(int(abs(toc)), 1023))
+
+
+def huong_banh(lenh, ti_le):
+    """Lenh -> (trai, phai) trong -1..1. q = tien + re trai, e = tien + re phai (banh trong cham lai)."""
+    return {"f": (1, 1), "b": (-1, -1), "l": (-1, 1), "r": (1, -1),
+            "q": (ti_le, 1), "e": (1, ti_le)}.get(lenh, (0, 0))
 
 
 def chay(trai, phai):
@@ -172,7 +179,7 @@ button{font-size:20px;border:0;border-radius:14px;background:#2d3b5c;color:#fff;
 <h3 id="tt">Che do: LAI TAY</h3>
 <div class="g"><button id="tay" class="on" onclick="mode('tay')">Lai tay</button><button id="ne" onclick="mode('ne')">Tu tranh</button><button class="stop" onclick="mode('tay')">DUNG</button></div>
 <p id="us" style="font-size:14px;color:#9cf">Sieu am T / G / P: -- <button style="height:32px;font-size:13px;padding:0 10px" onclick="doUS()">Do thu</button></p>
-<div class="g"><span></span><button data-c="f">&#9650;</button><span></span>
+<div class="g"><button data-c="q">&#8598;</button><button data-c="f">&#9650;</button><button data-c="e">&#8599;</button>
 <button data-c="l">&#9664;</button><button class="stop" data-c="s">&#9632;</button><button data-c="r">&#9654;</button>
 <span></span><button data-c="b">&#9660;</button><span></span></div>
 <p>Toc do: <span id="v">650</span></p>
@@ -194,7 +201,7 @@ CONG = 80
 
 
 def chay_wifi():
-    global ngat, TOC_THANG, TOC_RE
+    global ngat, TOC_THANG, TOC_RE, TI_LE_RE
     import network
     import socket
     import select
@@ -247,7 +254,7 @@ def chay_wifi():
     st = {"mode": "tay", "cmd": "s", "luc": ticks_ms(), "han": 600}
 
     def xu_ly():
-        global TOC_THANG, TOC_RE
+        global TOC_THANG, TOC_RE, TI_LE_RE
         if not select.select([sv], [], [], 0)[0]:
             return
         c, _ = sv.accept()
@@ -275,12 +282,14 @@ def chay_wifi():
             elif url.startswith("/v?x="):
                 TOC_THANG = max(0, min(1023, int(url[5:].split("&")[0])))
                 TOC_RE = min(1023, TOC_THANG + 100)
+            elif url.startswith("/a?x="):
+                TI_LE_RE = max(0, min(90, int(url[5:].split("&")[0]))) / 100
             elif url == "/ping":
                 than = b"pong"
             elif url == "/status":
                 g_d, t_d, p_d = quet_3_huong()
-                than = ('{"mode":"%s","cmd":"%s","speed":%d,"g":%.0f,"t":%.0f,"p":%.0f}'
-                        % (st["mode"], st["cmd"], TOC_THANG, g_d, t_d, p_d)).encode()
+                than = ('{"mode":"%s","cmd":"%s","speed":%d,"arc":%d,"g":%.0f,"t":%.0f,"p":%.0f}'
+                        % (st["mode"], st["cmd"], TOC_THANG, int(TI_LE_RE * 100), g_d, t_d, p_d)).encode()
             elif url == "/sensors":
                 g_d, t_d, p_d = quet_3_huong()
                 than = ("T:%.0f | G:%.0f | P:%.0f cm" % (t_d, g_d, p_d)).encode()
@@ -308,12 +317,12 @@ def chay_wifi():
                 # mat ket noi hoac het thoi gian lenh (&t=...) thi dung; han=0 giu chay toi khi bam dung
                 con_han = st["han"] == 0 or ticks_diff(ticks_ms(), st["luc"]) < st["han"]
                 lenh = st["cmd"] if con_han else "s"
-                if lenh == "f" and st["han"] != 600 and ticks_diff(ticks_ms(), lan_do) > 80:
+                if lenh in ("f", "q", "e") and st["han"] != 600 and ticks_diff(ticks_ms(), lan_do) > 80:
                     lan_do = ticks_ms()
                     if khoang_cach(US_GIUA) < KHOANG_CACH_DUNG:
                         lenh = "s"
                         st["cmd"] = "s"
-                t, p = {"f": (1, 1), "b": (-1, -1), "l": (-1, 1), "r": (1, -1)}.get(lenh, (0, 0))
+                t, p = huong_banh(lenh, TI_LE_RE)
                 chay(t * TOC_THANG, p * TOC_THANG)
             else:
                 if ticks_diff(ticks_ms(), lan_do) > 35:

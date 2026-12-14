@@ -32,6 +32,15 @@ def parse_vietnamese_command(text: str):
     if re.search(r"\b(tranh vat can|tu tranh|ne vat can|tu ne|tu do|tu dong)\b", t):
         return {"kind": "m", "val": "ne", "duration_ms": 0, "desc": "Tự chạy & tránh vật cản"}
 
+    # Tien + re (vua di vua queo): can ca tu "tien" lan huong, hoac tu chi duong cong (cua, luon, chech)
+    has_l, has_r = bool(re.search(r"\btrai\b", t)), bool(re.search(r"\bphai\b", t))
+    if has_l != has_r and not re.search(r"\b(quay|xoay)\b", t):
+        fwd = re.search(r"\b(tien|toi|len|di|chay|lai)\b", t)
+        curve = re.search(r"\b(cua|luon|chech|vua)\b", t)
+        if fwd or curve:
+            return {"kind": "c", "val": "q" if has_l else "e", "duration_ms": dur_ms or 1500,
+                    "desc": "Tiến rẽ trái" if has_l else "Tiến rẽ phải"}
+
     if re.search(r"\b(quay trai|re trai|queo trai|sang trai|ben trai|trai)\b", t):
         return {"kind": "c", "val": "l", "duration_ms": dur_ms or 550, "desc": "Quay trái"}
 

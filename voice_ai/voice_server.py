@@ -51,6 +51,8 @@ LABEL_MAP = {
     "phai": ("c", "r", 550, "Quay phải"),
     "dung": ("c", "s", 0, "Dừng xe"),
     "ne": ("m", "ne", 0, "Tự chạy & tránh vật cản"),
+    "tien_trai": ("c", "q", 1500, "Tiến rẽ trái"),
+    "tien_phai": ("c", "e", 1500, "Tiến rẽ phải"),
 }
 
 
@@ -156,6 +158,8 @@ def send_to_esp32(kind: str, val: str, duration_ms: int = 600, source: str = "ma
         url = f"http://{ip}/m?x={val}"
     elif kind == "v":
         url = f"http://{ip}/v?x={val}"
+    elif kind == "a":
+        url = f"http://{ip}/a?x={val}"
     else:
         return False, "Lenh khong hop le"
     try:
@@ -301,7 +305,7 @@ async def api_predict_audio(
         return {"ok": True, "label": label, "confidence": round(conf, 3), "executed": False, "desc": f"Chưa chắc chắn ({conf*100:.0f}% < {threshold*100:.0f}%)", "top3": top3}
 
     kind, val, dur, desc = LABEL_MAP[label]
-    if kind == "c" and val in ("f", "b") and continuous:
+    if kind == "c" and val in ("f", "b", "q", "e") and continuous:
         dur = 0
     ok, msg = send_to_esp32(kind, val, dur)
     return {
@@ -322,7 +326,7 @@ def _run_text_command(text: str, continuous: bool, source: str):
     if not parsed:
         return {"ok": False, "text": text, "error": f"Không hiểu lệnh: '{text}'"}
     dur = parsed["duration_ms"]
-    if parsed["kind"] == "c" and parsed["val"] in ("f", "b") and continuous:
+    if parsed["kind"] == "c" and parsed["val"] in ("f", "b", "q", "e") and continuous:
         dur = 0
     ok, msg = send_to_esp32(parsed["kind"], parsed["val"], dur, source=source)
     return {"ok": ok, "text": text, "parsed": parsed, "car_msg": msg}
@@ -348,7 +352,7 @@ def api_voice_text(req: VoiceTextReq):
         return {"ok": False, "error": f"Không hiểu lệnh: '{req.text}'"}
     state.last_voice = {"ts": time.time(), "source": "speech", "text": req.text, "label": parsed["desc"]}
     dur = parsed["duration_ms"]
-    if parsed["kind"] == "c" and parsed["val"] in ("f", "b") and req.continuous:
+    if parsed["kind"] == "c" and parsed["val"] in ("f", "b", "q", "e") and req.continuous:
         dur = 0
     ok, msg = send_to_esp32(parsed["kind"], parsed["val"], dur)
     return {"ok": ok, "parsed": parsed, "car_msg": msg}

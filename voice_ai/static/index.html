@@ -76,9 +76,9 @@
         <button class="err" style="flex:1" onclick="sendCar('c','s',0)">🛑 DỪNG</button>
       </div>
       <div class="pad">
-        <span></span>
+        <button onpointerdown="holdBtn('q')" onpointerup="stopBtn()" onpointercancel="stopBtn()">↖</button>
         <button onpointerdown="holdBtn('f')" onpointerup="stopBtn()" onpointercancel="stopBtn()">▲</button>
-        <span></span>
+        <button onpointerdown="holdBtn('e')" onpointerup="stopBtn()" onpointercancel="stopBtn()">↗</button>
         <button onpointerdown="holdBtn('l')" onpointerup="stopBtn()" onpointercancel="stopBtn()">◀</button>
         <button class="err" onclick="sendCar('c','s',0)">■</button>
         <button onpointerdown="holdBtn('r')" onpointerup="stopBtn()" onpointercancel="stopBtn()">▶</button>
@@ -86,6 +86,11 @@
         <button onpointerdown="holdBtn('b')" onpointerup="stopBtn()" onpointercancel="stopBtn()">▼</button>
         <span></span>
       </div>
+      <div class="row" style="margin-top:10px">
+        <span style="font-size:13px">Độ cong ↖↗: <b id="arcVal">45</b>%</span>
+        <input type="range" min="0" max="90" value="45" style="flex:1" oninput="arcVal.textContent=this.value" onchange="sendCar('a',this.value,0)">
+      </div>
+      <div class="status" style="margin-top:0">Số nhỏ = cua gắt hơn (0 = xoay quanh bánh trong), số lớn = cua thoải hơn.</div>
       <div class="row" style="margin-top:10px">
         <span style="font-size:13px">Tốc độ: <b id="spdVal">650</b></span>
         <input type="range" min="450" max="1023" value="650" style="flex:1" oninput="spdVal.textContent=this.value" onchange="sendCar('v',this.value,0)">
@@ -116,6 +121,7 @@ const LABELS = [
   {id:'tien', name:'Tiến'}, {id:'lui', name:'Lùi'},
   {id:'trai', name:'Trái'}, {id:'phai', name:'Phải'},
   {id:'dung', name:'Dừng'}, {id:'ne', name:'Né vật'},
+  {id:'tien_trai', name:'Tiến+Trái'}, {id:'tien_phai', name:'Tiến+Phải'},
   {id:'noise', name:'Nhiễu nền'},
 ];
 let selLabel = 'tien';

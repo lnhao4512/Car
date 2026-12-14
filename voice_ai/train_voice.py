@@ -24,7 +24,7 @@ from sklearn.tree import DecisionTreeClassifier
 import embeddings
 from features import CLIP_SAMPLES, SAMPLE_RATE, load_wav_16k
 
-COMMANDS = ("tien", "lui", "trai", "phai", "dung", "ne", "noise")
+COMMANDS = ("tien", "lui", "trai", "phai", "dung", "ne", "noise", "tien_trai", "tien_phai")
 MIN_REAL_NOISE = 20          # it hon so nay thi bo sung nhieu nen tong hop vao tap huan luyen
 
 

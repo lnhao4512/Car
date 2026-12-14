@@ -111,7 +111,7 @@ function connectLive() { liveSrcAt = Date.now(); $('live').src = '/api/camera/st
 $('live').addEventListener('error', () => setTimeout(connectLive, 2000));
 $('live').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else $('live').requestFullscreen && $('live').requestFullscreen(); });
 window.addEventListener('load', connectLive);   // noi luong MJPEG SAU khi trang tai xong (luong vo tan se chan su kien load)
-const CMD = {f:'Tiến', b:'Lùi', l:'Trái', r:'Phải', s:'Dừng', ne:'Tự tránh', tay:'Lái tay'};
+const CMD = {f:'Tiến', b:'Lùi', l:'Trái', r:'Phải', q:'Tiến rẽ trái', e:'Tiến rẽ phải', s:'Dừng', ne:'Tự tránh', tay:'Lái tay'};
 const MODE = {tay:'Lái tay', ne:'Tự tránh vật cản'};
 function gauge(el, val, near, warn) {
   el.className = 'gauge' + (val < near ? ' near' : val < warn ? ' warn' : '');

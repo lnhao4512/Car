@@ -194,3 +194,17 @@ def test_camera_frame_upload_validation_and_latest(client):
     assert r.status_code == 200 and r.content == JPEG and r.headers["content-type"] == "image/jpeg"
     age = client.get("/api/telemetry").json()["camera_age"]
     assert age is not None and age < 5
+
+
+def test_arc_and_curvature_commands_build_correct_urls(monkeypatch):
+    urls = []
+
+    class R:
+        status_code = 200
+
+    monkeypatch.setattr(vs.requests, "get", lambda u, timeout=0: urls.append(u) or R())
+    vs.state.esp32_ip = "1.2.3.4"
+    assert vs.send_to_esp32("c", "q", 1500)[0] and vs.send_to_esp32("a", "30")[0]
+    assert urls == ["http://1.2.3.4/c?x=q&t=1500", "http://1.2.3.4/a?x=30"]
+    assert vs.LABEL_MAP["tien_trai"][1] == "q" and vs.LABEL_MAP["tien_phai"][1] == "e"
+    assert "tien_trai" in vs.COMMANDS and "tien_phai" in vs.COMMANDS
