@@ -1,0 +1,217 @@
+/* Xe Tu Hanh — he thong thiet ke dung chung cho moi trang */
+:root {
+  --bg: #080d1c; --bg-2: #0d1530;
+  --surface: rgba(255,255,255,.045); --surface-2: rgba(255,255,255,.075); --surface-solid: #111a35;
+  --line: rgba(255,255,255,.09); --line-2: rgba(255,255,255,.16);
+  --text: #e9eef9; --muted: #8e9bb8; --faint: #5f6c8a;
+  --acc: #5b8cff; --acc-2: #8b5cf6; --cyan: #22d3ee;
+  --ok: #34d399; --warn: #fbbf24; --err: #f87171;
+  --grad: linear-gradient(135deg, #4f7cff 0%, #8b5cf6 100%);
+  --r: 16px; --r-sm: 11px;
+  --shadow: 0 10px 30px -12px rgba(0,0,0,.65), 0 0 0 1px var(--line) inset;
+  --nav-h: 62px;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { color-scheme: dark; }
+body {
+  margin: 0; color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background:
+    radial-gradient(900px 500px at 85% -10%, rgba(91,140,255,.16), transparent 60%),
+    radial-gradient(700px 500px at -10% 10%, rgba(139,92,246,.12), transparent 60%),
+    var(--bg);
+  background-attachment: fixed; min-height: 100vh;
+  font-variant-numeric: tabular-nums;
+}
+a { color: inherit; }
+b, strong { font-weight: 650; }
+.hide { display: none !important; }
+:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+
+/* ---------- thanh dieu huong ---------- */
+.appbar {
+  position: sticky; top: 0; z-index: 50; display: flex; align-items: center; gap: 18px; padding: 0 20px; height: var(--nav-h);
+  border-bottom: 1px solid var(--line);
+}
+/* lop nen mo dat rieng: backdrop-filter tren chinh .appbar se khien thanh .tabs-nav (position: fixed) bi dinh theo .appbar */
+.appbar::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; background: rgba(8,13,28,.72);
+  backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4);
+}
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 750; letter-spacing: .02em; text-decoration: none; white-space: nowrap; }
+.brand-logo { width: 34px; height: 34px; border-radius: 10px; background: var(--grad); display: grid; place-items: center; box-shadow: 0 6px 18px -6px rgba(91,140,255,.8); }
+.brand-logo svg { width: 20px; height: 20px; stroke: #fff; }
+.brand small { display: block; font-weight: 500; font-size: 11px; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; margin-top: -2px; }
+.tabs-nav { display: flex; gap: 4px; margin-left: 10px; }
+.tabs-nav a {
+  display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 10px; text-decoration: none;
+  color: var(--muted); font-weight: 600; font-size: 14px; transition: .15s;
+}
+.tabs-nav a svg { width: 18px; height: 18px; stroke: currentColor; flex: none; }
+.tabs-nav a:hover { color: var(--text); background: var(--surface); }
+.tabs-nav a.cur { color: #fff; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-2); }
+.tabs-nav a.cur svg { stroke: var(--cyan); }
+.status-pill {
+  margin-left: auto; display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 600;
+  background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); white-space: nowrap;
+}
+.status-pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); box-shadow: 0 0 0 0 transparent; }
+.status-pill.on { color: #c9f7e6; } .status-pill.on i { background: var(--ok); box-shadow: 0 0 0 4px rgba(52,211,153,.18); }
+.status-pill.off { color: #fecaca; } .status-pill.off i { background: var(--err); }
+
+.page { max-width: 1180px; margin: 0 auto; padding: 22px 20px 40px; }
+.page-head { margin: 4px 0 18px; }
+.page-head h1 { margin: 0; font-size: 26px; letter-spacing: -.01em; }
+.page-head p { margin: 4px 0 0; color: var(--muted); }
+
+/* ---------- the, luoi ---------- */
+.card { background: var(--surface); border-radius: var(--r); padding: 18px; box-shadow: var(--shadow); margin-bottom: 16px; }
+.card.flat { box-shadow: 0 0 0 1px var(--line) inset; }
+.card-title { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+.card-title .ico { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; background: rgba(91,140,255,.14); font-size: 15px; letter-spacing: 0; }
+.card-title .right { margin-left: auto; text-transform: none; letter-spacing: 0; }
+.grid { display: grid; gap: 16px; align-items: stretch; }
+.grid > .card { margin-bottom: 0; }
+.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cols-21 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.cols-12 { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
+.span-all { grid-column: 1 / -1; }
+.stack > * + * { margin-top: 12px; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.row.tight { gap: 6px; } .row.between { justify-content: space-between; }
+.muted { color: var(--muted); font-size: 13px; }
+.hint { color: var(--muted); font-size: 13px; line-height: 1.5; }
+hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
+
+/* ---------- nut ---------- */
+button, .btn {
+  appearance: none; border: 0; cursor: pointer; font: inherit; font-weight: 650; color: var(--text); background: var(--surface-2);
+  padding: 10px 16px; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--line); transition: transform .08s, background .15s, box-shadow .15s, filter .15s;
+  touch-action: manipulation; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none;
+}
+button:hover { background: rgba(255,255,255,.11); }
+button:active { transform: scale(.97); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+.primary, button.primary { background: var(--grad); box-shadow: 0 8px 20px -8px rgba(91,140,255,.9); color: #fff; }
+.primary:hover, button.primary:hover { filter: brightness(1.1); background: var(--grad); }
+.ok, button.ok { background: linear-gradient(135deg, #10b981, #34d399); color: #052e22; box-shadow: 0 8px 20px -10px rgba(16,185,129,.9); }
+.ok:hover, button.ok:hover { filter: brightness(1.08); background: linear-gradient(135deg, #10b981, #34d399); }
+.warn, button.warn { background: linear-gradient(135deg, #f59e0b, #fbbf24); color: #3b2300; box-shadow: none; }
+.err, button.err, .danger { background: linear-gradient(135deg, #ef4444, #f87171); color: #fff; box-shadow: 0 8px 20px -10px rgba(239,68,68,.9); }
+.err:hover, button.err:hover { filter: brightness(1.08); background: linear-gradient(135deg, #ef4444, #f87171); }
+.ghost { background: transparent; }
+.btn-lg { min-height: 52px; font-size: 16px; padding: 12px 20px; }
+.btn-block { width: 100%; }
+.btn-sm { min-height: 32px; padding: 5px 11px; font-size: 13px; }
+
+/* nhom nut dang "phan doan" (segmented) — JS dat class .on / .active cho nut dang chon */
+.seg { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: rgba(0,0,0,.28); border-radius: 13px; box-shadow: inset 0 0 0 1px var(--line); }
+.seg button { background: transparent; box-shadow: none; color: var(--muted); padding: 8px 14px; min-height: 36px; }
+.seg button:hover { color: var(--text); background: var(--surface); }
+.seg button.on, .seg button.active { background: var(--grad); color: #fff; box-shadow: 0 6px 16px -8px rgba(91,140,255,.9); }
+.seg.full { display: flex; } .seg.full button { flex: 1; }
+
+/* ---------- o nhap ---------- */
+input[type=text], input[type=number], select {
+  background: rgba(0,0,0,.3); color: var(--text); border: 0; box-shadow: inset 0 0 0 1px var(--line-2); border-radius: var(--r-sm);
+  padding: 10px 12px; font: inherit; min-height: 40px; min-width: 0;
+}
+input[type=text] { flex: 1; min-width: 150px; }
+input[type=number] { width: 84px; }
+select { padding-right: 8px; }
+input:focus, select:focus { outline: none; box-shadow: inset 0 0 0 2px var(--acc); }
+label { font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 8px; }
+input[type=range] { -webkit-appearance: none; appearance: none; height: 6px; border-radius: 6px; background: rgba(255,255,255,.14); flex: 1; min-width: 120px; accent-color: var(--acc); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.5), 0 0 0 4px rgba(91,140,255,.45); cursor: pointer; }
+input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 0 4px rgba(91,140,255,.45); }
+input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--acc); }
+.switch { cursor: pointer; user-select: none; }
+
+/* ---------- huy hieu, the nho, trang thai ---------- */
+.badge, .pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 650;
+  background: var(--surface-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line);
+}
+.pill.on { background: rgba(52,211,153,.16); color: #a7f3d0; box-shadow: inset 0 0 0 1px rgba(52,211,153,.4); }
+.pill.off { background: rgba(248,113,113,.14); color: #fecaca; box-shadow: inset 0 0 0 1px rgba(248,113,113,.35); }
+.status { font-size: 14px; color: var(--muted); line-height: 1.5; min-height: 22px; }
+.status.bad { color: #fca5a5; }
+.console {
+  margin-top: 12px; padding: 12px 14px; border-radius: var(--r-sm); background: rgba(0,0,0,.32); box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 14px; color: #cfd8ee; min-height: 48px; line-height: 1.55;
+}
+.tag { display: inline-block; background: rgba(0,0,0,.3); box-shadow: inset 0 0 0 1px var(--line-2); border-radius: 999px; padding: 5px 13px; font-size: 14px; font-weight: 650; }
+.tag.mine { background: rgba(139,92,246,.22); box-shadow: inset 0 0 0 1px rgba(167,139,250,.6); }
+.tags { display: flex; flex-wrap: wrap; gap: 8px; min-height: 36px; align-items: center; }
+.kv { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.kv:last-child { border-bottom: 0; }
+.kv > span:first-child { color: var(--muted); }
+.kv b { text-align: right; }
+
+/* ---------- toast ---------- */
+#toasts { position: fixed; z-index: 100; right: 16px; top: calc(var(--nav-h) + 10px); display: grid; gap: 8px; max-width: min(380px, calc(100vw - 32px)); }
+.toast { padding: 11px 14px; border-radius: 12px; background: var(--surface-solid); box-shadow: 0 12px 30px -10px #000, inset 0 0 0 1px var(--line-2); font-size: 14px; animation: tin .2s ease-out; }
+.toast.good { box-shadow: 0 12px 30px -10px #000, inset 0 0 0 1px rgba(52,211,153,.55); }
+.toast.bad { box-shadow: 0 12px 30px -10px #000, inset 0 0 0 1px rgba(248,113,113,.6); }
+@keyframes tin { from { opacity: 0; transform: translateY(-6px); } }
+
+/* ---------- ban dieu khien (d-pad) ---------- */
+.pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 330px; margin: 14px auto 6px; }
+.pad button { height: 74px; font-size: 26px; border-radius: 20px; background: var(--surface-2); user-select: none; -webkit-user-select: none; touch-action: none; }
+.pad button:active { background: var(--grad); }
+.pad button.err { border-radius: 50%; width: 74px; height: 74px; justify-self: center; font-size: 22px; }
+.pad .sp { visibility: hidden; }
+
+/* ---------- nut micro lon ---------- */
+.big-mic {
+  position: relative; width: 100%; min-height: 84px; font-size: 17px; border-radius: 20px; background: var(--grad); color: #fff;
+  box-shadow: 0 16px 34px -14px rgba(91,140,255,.95); margin-bottom: 10px; user-select: none; -webkit-user-select: none; touch-action: none; overflow: hidden;
+}
+.big-mic.alt { background: linear-gradient(135deg, #0d9488, #2563eb); }
+.big-mic.rec { background: linear-gradient(135deg, #dc2626, #f97316); box-shadow: 0 0 0 0 rgba(239,68,68,.7); animation: ring 1.1s infinite; }
+@keyframes ring { 70% { box-shadow: 0 0 0 16px rgba(239,68,68,0); } 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0); } }
+
+/* ---------- chon nhan (thu am) ---------- */
+.chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; margin: 10px 0; }
+.chip { background: rgba(0,0,0,.28); box-shadow: inset 0 0 0 1px var(--line); border-radius: 12px; padding: 10px 8px; text-align: center; font-size: 13px; cursor: pointer; transition: .15s; }
+.chip:hover { box-shadow: inset 0 0 0 1px var(--line-2); }
+.chip.sel { background: rgba(91,140,255,.2); box-shadow: inset 0 0 0 2px var(--acc); }
+.chip b { font-size: 14px; }
+
+/* ---------- bang, danh sach ---------- */
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { padding: 7px 8px; text-align: left; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+.scroll { max-height: 320px; overflow: auto; }
+ol.steps { margin: 8px 0 0; padding-left: 0; list-style: none; max-height: 260px; overflow: auto; counter-reset: s; }
+ol.steps li { counter-increment: s; display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 10px; font-size: 14px; color: #cbd5e8; }
+ol.steps li::before { content: counter(s); flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--surface-2); display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--muted); }
+ol.steps li.cur { background: rgba(52,211,153,.14); color: #d1fae5; }
+ol.steps li.cur::before { background: var(--ok); color: #052e22; }
+.progress { height: 8px; border-radius: 8px; background: rgba(0,0,0,.35); overflow: hidden; }
+.progress i { display: block; height: 100%; width: 0; background: var(--grad); border-radius: 8px; transition: width .4s; }
+
+/* ---------- khung hinh / canvas ---------- */
+.screen { position: relative; background: #000; border-radius: 14px; overflow: hidden; line-height: 0; box-shadow: 0 0 0 1px var(--line-2); }
+canvas.board { background: #070c1a; border-radius: 12px; touch-action: none; width: 100%; display: block; box-shadow: 0 0 0 1px var(--line-2); }
+
+.msg { min-height: 22px; font-size: 14px; margin: 8px 2px; color: var(--muted); }
+.msg.good { color: #86efac; } .msg.bad { color: #fca5a5; }
+
+/* ---------- man hinh nho: thanh dieu huong chuyen xuong day ---------- */
+@media (max-width: 880px) {
+  .cols-2, .cols-3, .cols-21, .cols-12 { grid-template-columns: minmax(0, 1fr); }
+  .page { padding: 14px 14px calc(var(--nav-h) + 26px); }
+  .page-head h1 { font-size: 22px; }
+  .appbar { padding: 0 14px; }
+  .brand small { display: none; }
+  .tabs-nav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; margin: 0; padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    background: rgba(8,13,28,.88); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-top: 1px solid var(--line);
+    justify-content: space-around;
+  }
+  .tabs-nav a { flex-direction: column; gap: 2px; font-size: 11px; padding: 6px 10px; flex: 1; justify-content: center; }
+  .tabs-nav a svg { width: 22px; height: 22px; }
+  #toasts { top: calc(var(--nav-h) + 6px); }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

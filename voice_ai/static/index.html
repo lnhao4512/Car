@@ -1,121 +1,98 @@
 <!DOCTYPE html>
 <html lang="vi">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-  <title>Xe Tránh Vật Cản — AI Giọng Nói</title>
-  <style>
-    :root { --bg:#0f172a; --card:#1e293b; --muted:#94a3b8; --acc:#3b82f6; --ok:#22c55e; --err:#ef4444; --warn:#f59e0b; }
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body { margin:0; background:var(--bg); color:#f8fafc; padding:12px; max-width:520px; margin-inline:auto; user-select:none; -webkit-user-select:none; }
-    h2 { margin:6px 0 12px; font-size:20px; text-align:center; }
-    .card { background:var(--card); border-radius:14px; padding:12px; margin-bottom:12px; border:1px solid #334155; }
-    .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-    input[type=text], select { flex:1; padding:10px; border-radius:10px; border:1px solid #475569; background:#0f172a; color:#fff; font-size:15px; }
-    button { border:0; border-radius:12px; padding:11px 14px; font-size:15px; font-weight:600; color:#fff; background:#334155; cursor:pointer; touch-action:manipulation; }
-    button:active { transform:scale(0.97); }
-    .primary { background:var(--acc); }
-    .ok { background:var(--ok); }
-    .err { background:var(--err); }
-    .warn { background:var(--warn); color:#111; }
-    .tabs { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px; }
-    .tabs button.active { background:var(--acc); }
-    .big-mic { width:100%; padding:20px; font-size:18px; border-radius:16px; background:linear-gradient(135deg,#2563eb,#7c3aed); margin-bottom:8px; }
-    .big-mic.rec { background:linear-gradient(135deg,#dc2626,#ea580c); animation:pulse 0.9s infinite; }
-    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.75} }
-    .pad { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:8px; }
-    .pad button { height:60px; font-size:20px; }
-    .chips { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:8px; }
-    .chip { background:#0f172a; border:1px solid #334155; border-radius:10px; padding:6px; text-align:center; font-size:13px; cursor:pointer; }
-    .chip.sel { border-color:var(--acc); background:#1d4ed8; }
-    .status { font-size:14px; color:var(--muted); margin-top:6px; line-height:1.4; }
-    .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; background:#334155; }
-    .hide { display:none; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#080d1c">
+<title>Điều khiển — Xe Tự Hành</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  .conn-row { display:flex; gap:10px; flex-wrap:wrap; }
+  .conn-row input { flex:1; }
+  .drive-top { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .slider-row { display:grid; grid-template-columns:auto 1fr auto; gap:12px; align-items:center; margin:10px 0 2px; }
+  .slider-row b { min-width:3.2ch; text-align:right; }
+  .slider-row span { font-size:13px; color:var(--muted); min-width:92px; }
+</style>
 </head>
-<body>
-  <h2>🎙️ Xe Tránh Vật Cản — AI Giọng Nói</h2>
-  <div class="row" style="margin-bottom:12px"><a href="/dashboard" style="color:#fff;text-decoration:none;background:#334155;padding:8px 14px;border-radius:10px;font-weight:600;font-size:14px">📊 Dashboard</a>
-    <a href="/map" style="color:#fff;text-decoration:none;background:#334155;padding:8px 14px;border-radius:10px;font-weight:600;font-size:14px">🗺️ Bản đồ & Tự lái</a>
-    <a href="/camera" style="color:#fff;text-decoration:none;background:#334155;padding:8px 14px;border-radius:10px;font-weight:600;font-size:14px">📷 Camera</a></div>
+<body data-page="home">
+<div id="appbar"></div>
+<main class="page">
+  <div class="page-head">
+    <h1>Điều khiển xe</h1>
+    <p>Lái bằng giọng nói hoặc bàn phím cảm ứng, thu âm để dạy AI nghe đúng giọng của bạn.</p>
+  </div>
 
   <div class="card">
-    <div class="row">
-      <input id="espIp" type="text" placeholder="IP của ESP32 (vd: 192.168.1.50)">
+    <div class="card-title"><span class="ico">📡</span>Kết nối xe</div>
+    <div class="conn-row">
+      <input id="espIp" type="text" placeholder="IP của ESP32 (vd: 192.168.1.130)" inputmode="decimal" autocomplete="off">
       <button class="primary" onclick="saveIp()">Kết nối xe</button>
     </div>
-    <div id="connInfo" class="status">Đang kiểm tra trạng thái...</div>
+    <div id="connInfo" class="status" style="margin-top:10px">Đang kiểm tra trạng thái...</div>
   </div>
 
-  <div class="tabs">
-    <button id="tCtrl" class="active" onclick="showTab('ctrl')">🎮 Điều khiển Giọng nói</button>
-    <button id="tTrain" onclick="showTab('train')">🧠 Thu âm & Train AI</button>
+  <div class="seg full" style="margin-bottom:16px">
+    <button id="tCtrl" class="active" onclick="showTab('ctrl')">🎮 Điều khiển</button>
+    <button id="tTrain" onclick="showTab('train')">🧠 Thu âm &amp; Train AI</button>
   </div>
 
-  <!-- TAB 1: VOICE CONTROL -->
-  <div id="tabCtrl">
+  <!-- TAB 1 -->
+  <div id="tabCtrl" class="grid cols-2">
     <div class="card">
-      <button id="btnHoldAi" class="big-mic" onpointerdown="startHoldAi(event)" onpointerup="stopHoldAi()" onpointercancel="stopHoldAi()">
-        🎙️ NHẤN GIỮ ĐỂ NÓI (AI Tự Train)
-      </button>
-      <div class="row" style="justify-content:space-between;margin:6px 0">
-        <button class="ok" style="flex:1" onclick="runWebSpeech()">🗣️ Nói câu dài (Web Speech)</button>
-        <label style="font-size:13px;color:var(--muted);display:flex;align-items:center;gap:4px">
-          <input id="chkCont" type="checkbox"> Chạy tới khi Dừng
-        </label>
+      <div class="card-title"><span class="ico">🎙️</span>Giọng nói</div>
+      <button id="btnHoldAi" class="big-mic" onpointerdown="startHoldAi(event)" onpointerup="stopHoldAi()" onpointercancel="stopHoldAi()">🎙️ Nhấn giữ để nói — AI tự train</button>
+      <button id="btnHoldWh" class="big-mic alt" style="min-height:64px;font-size:16px" onpointerdown="startHoldWh(event)" onpointerup="stopHoldWh()" onpointercancel="stopHoldWh()">🤖 Nói cả câu — Whisper (offline)</button>
+      <div class="row between">
+        <button class="ok" onclick="runWebSpeech()">🗣️ Nói câu dài (Web Speech)</button>
+        <label class="switch"><input id="chkCont" type="checkbox"> Chạy tới khi bấm Dừng</label>
       </div>
-      <button id="btnHoldWh" class="big-mic" style="padding:14px;font-size:16px;background:linear-gradient(135deg,#0d9488,#2563eb)" onpointerdown="startHoldWh(event)" onpointerup="stopHoldWh()" onpointercancel="stopHoldWh()">
-        🤖 NHẤN GIỮ NÓI CẢ CÂU (Whisper, offline)
-      </button>
-      <div id="aiResult" class="status">Sẵn sàng. Nhấn giữ nút trên để nói ("tiến", "lùi", "trái", "phải", "dừng", "né")...</div>
+      <div id="aiResult" class="console">Sẵn sàng. Nhấn giữ nút phía trên rồi nói: <b>tiến</b>, <b>lùi</b>, <b>trái</b>, <b>phải</b>, <b>dừng</b>, <b>né</b>…</div>
     </div>
 
     <div class="card">
-      <div class="row">
-        <button style="flex:1" onclick="sendCar('m','ne',0)">🚧 Tự tránh vật cản</button>
-        <button class="err" style="flex:1" onclick="sendCar('c','s',0)">🛑 DỪNG</button>
+      <div class="card-title"><span class="ico">🕹️</span>Lái xe</div>
+      <div class="drive-top">
+        <button class="btn-lg" onclick="sendCar('m','ne',0)">🚧 Tự tránh vật cản</button>
+        <button class="btn-lg err" onclick="sendCar('c','s',0)">🛑 DỪNG</button>
       </div>
       <div class="pad">
-        <button onpointerdown="holdBtn('q')" onpointerup="stopBtn()" onpointercancel="stopBtn()">↖</button>
-        <button onpointerdown="holdBtn('f')" onpointerup="stopBtn()" onpointercancel="stopBtn()">▲</button>
-        <button onpointerdown="holdBtn('e')" onpointerup="stopBtn()" onpointercancel="stopBtn()">↗</button>
-        <button onpointerdown="holdBtn('l')" onpointerup="stopBtn()" onpointercancel="stopBtn()">◀</button>
-        <button class="err" onclick="sendCar('c','s',0)">■</button>
-        <button onpointerdown="holdBtn('r')" onpointerup="stopBtn()" onpointercancel="stopBtn()">▶</button>
-        <span></span>
-        <button onpointerdown="holdBtn('b')" onpointerup="stopBtn()" onpointercancel="stopBtn()">▼</button>
-        <span></span>
+        <button onpointerdown="holdBtn('q')" onpointerup="stopBtn()" onpointercancel="stopBtn()" aria-label="Tiến rẽ trái">↖</button>
+        <button onpointerdown="holdBtn('f')" onpointerup="stopBtn()" onpointercancel="stopBtn()" aria-label="Tiến">▲</button>
+        <button onpointerdown="holdBtn('e')" onpointerup="stopBtn()" onpointercancel="stopBtn()" aria-label="Tiến rẽ phải">↗</button>
+        <button onpointerdown="holdBtn('l')" onpointerup="stopBtn()" onpointercancel="stopBtn()" aria-label="Quay trái">◀</button>
+        <button class="err" onclick="sendCar('c','s',0)" aria-label="Dừng">■</button>
+        <button onpointerdown="holdBtn('r')" onpointerup="stopBtn()" onpointercancel="stopBtn()" aria-label="Quay phải">▶</button>
+        <span class="sp"></span>
+        <button onpointerdown="holdBtn('b')" onpointerup="stopBtn()" onpointercancel="stopBtn()" aria-label="Lùi">▼</button>
+        <span class="sp"></span>
       </div>
-      <div class="row" style="margin-top:10px">
-        <span style="font-size:13px">Độ cong ↖↗: <b id="arcVal">45</b>%</span>
-        <input type="range" min="0" max="90" value="45" style="flex:1" oninput="arcVal.textContent=this.value" onchange="sendCar('a',this.value,0)">
-      </div>
-      <div class="status" style="margin-top:0">Số nhỏ = cua gắt hơn (0 = xoay quanh bánh trong), số lớn = cua thoải hơn.</div>
-      <div class="row" style="margin-top:10px">
-        <span style="font-size:13px">Tốc độ: <b id="spdVal">650</b></span>
-        <input type="range" min="450" max="1023" value="650" style="flex:1" oninput="spdVal.textContent=this.value" onchange="sendCar('v',this.value,0)">
-      </div>
+      <div class="slider-row"><span>Độ cong ↖↗</span>
+        <input type="range" min="0" max="90" value="45" oninput="arcVal.textContent=this.value" onchange="sendCar('a',this.value,0)"><b><span id="arcVal" style="min-width:0;color:inherit;font-size:inherit">45</span>%</b></div>
+      <div class="hint">Nhỏ = cua gắt (0 = xoay quanh bánh trong), lớn = cua thoải.</div>
+      <div class="slider-row"><span>Tốc độ</span>
+        <input type="range" min="450" max="1023" value="650" oninput="spdVal.textContent=this.value" onchange="sendCar('v',this.value,0)"><b id="spdVal">650</b></div>
     </div>
   </div>
 
-  <!-- TAB 2: COLLECT & TRAIN -->
-  <div id="tabTrain" class="hide">
+  <!-- TAB 2 -->
+  <div id="tabTrain" class="grid cols-2 hide">
     <div class="card">
-      <div style="font-size:14px;font-weight:600">1. Chọn nhãn lệnh cần thu âm (khuyên 15–20 mẫu/nhãn):</div>
+      <div class="card-title"><span class="ico">🎤</span>1 · Thu mẫu</div>
+      <div class="hint">Chọn nhãn rồi thu <b>30–50 mẫu mỗi nhãn</b> ở nhiều điều kiện (xa/gần, nhanh/chậm, có tiếng ồn). Nhớ thu <b>20+ mẫu Nhiễu nền</b>.</div>
       <div id="labelChips" class="chips"></div>
-      <button id="btnRecSample" class="big-mic" style="margin-top:10px" onclick="recordSample1200()">
-        🔴 BẤM ĐỂ THU MẪU 1.2 GIÂY
-      </button>
-      <div id="recInfo" class="status">Chọn nhãn rồi bấm nút đỏ, nói gọn từ khóa trong 1.2 giây.</div>
+      <button id="btnRecSample" class="big-mic" onclick="recordSample1200()">🔴 Bấm để thu mẫu 1,2 giây</button>
+      <div id="recInfo" class="status">Chọn nhãn rồi bấm nút đỏ, nói gọn từ khóa trong 1,2 giây.</div>
     </div>
-
     <div class="card">
-      <div style="font-size:14px;font-weight:600;margin-bottom:8px">2. Huấn luyện Mô hình AI (RandomForest / SVM / MLP):</div>
-      <button class="warn" style="width:100%" onclick="trainModel()">🚀 HUẤN LUYỆN MÔ HÌNH AI NGAY</button>
-      <div id="trainInfo" class="status">Chưa huấn luyện trong phiên này.</div>
+      <div class="card-title"><span class="ico">🧠</span>2 · Huấn luyện</div>
+      <div class="hint" style="margin-bottom:12px">Dùng model nhúng giọng nói đã huấn luyện sẵn rồi học trên giọng của bạn. Mất khoảng 1 phút.</div>
+      <button class="warn btn-lg btn-block" onclick="trainModel()">🚀 Huấn luyện mô hình AI ngay</button>
+      <div id="trainInfo" class="console" style="line-height:1.7">Chưa huấn luyện trong phiên này.</div>
     </div>
   </div>
-
+</main>
+<script src="/static/app.js"></script>
 <script>
 const LABELS = [
   {id:'tien', name:'Tiến'}, {id:'lui', name:'Lùi'},
@@ -139,7 +116,7 @@ function renderChips() {
   labelChips.innerHTML = LABELS.map(l =>
     `<div class="chip ${selLabel===l.id?'sel':''}" onclick="selLabel='${l.id}';renderChips()">
       <div><b>${l.name}</b></div>
-      <div style="color:#cbd5e1">${counts[l.id]||0} mẫu</div>
+      <div class="muted">${counts[l.id]||0} mẫu</div>
     </div>`
   ).join('');
 }
@@ -166,6 +143,7 @@ async function saveIp() {
     body: JSON.stringify({esp32_ip: espIp.value})
   }).then(x => x.json());
   connInfo.textContent = r.ok ? `✅ Đã kết nối ESP32 (${r.esp32_ip})` : `⚠️ Lưu IP ${r.esp32_ip}, chưa ping được xe: ${r.error}`;
+  toast(r.ok ? 'Đã kết nối xe' : 'Chưa ping được xe', r.ok ? 'good' : 'bad');
 }
 
 async function sendCar(kind, val, duration_ms=600) {
@@ -250,7 +228,7 @@ async function startHoldAi(e) {
     await startMic();
     holdAiActive = true;
     btnHoldAi.classList.add('rec');
-    btnHoldAi.textContent = '🔴 ĐANG NGHE... (Thả tay để gửi)';
+    btnHoldAi.textContent = '🔴 Đang nghe… thả tay để gửi';
   } catch (err) { aiResult.textContent = '⚠️ ' + err.message; }
 }
 
@@ -258,7 +236,7 @@ async function stopHoldAi() {
   if (!holdAiActive) return;
   holdAiActive = false;
   btnHoldAi.classList.remove('rec');
-  btnHoldAi.textContent = '🎙️ NHẤN GIỮ ĐỂ NÓI (AI Tự Train)';
+  btnHoldAi.textContent = '🎙️ Nhấn giữ để nói — AI tự train';
   const blob = stopMicToWavBlob();
   aiResult.textContent = '⏳ AI đang nhận diện...';
   const fd = new FormData();
@@ -317,13 +295,13 @@ let holdWhActive = false;
 async function startHoldWh(e) {
   e.preventDefault();
   if (holdWhActive || holdAiActive) return;
-  try { await startMic(); holdWhActive = true; btnHoldWh.classList.add('rec'); btnHoldWh.textContent = '🔴 ĐANG NGHE... (Thả tay để gửi)'; }
+  try { await startMic(); holdWhActive = true; btnHoldWh.classList.add('rec'); btnHoldWh.textContent = '🔴 Đang nghe… thả tay để gửi'; }
   catch (err) { aiResult.textContent = '⚠️ ' + err.message; }
 }
 async function stopHoldWh() {
   if (!holdWhActive) return;
   holdWhActive = false; btnHoldWh.classList.remove('rec');
-  btnHoldWh.textContent = '🤖 NHẤN GIỮ NÓI CẢ CÂU (Whisper, offline)';
+  btnHoldWh.textContent = '🤖 Nói cả câu — Whisper (offline)';
   const blob = stopMicToWavBlob();
   aiResult.textContent = '⏳ Whisper đang nhận diện (lần đầu có thể mất vài chục giây để nạp model)...';
   const fd = new FormData();

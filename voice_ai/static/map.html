@@ -2,112 +2,116 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#080d1c">
 <title>Bản đồ — Xe Tự Hành</title>
+<link rel="stylesheet" href="/static/style.css">
 <style>
-  :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --muted:#94a3b8; --acc:#3b82f6; --ok:#22c55e; --err:#ef4444; --warn:#f59e0b; }
-  * { box-sizing:border-box; font-family:system-ui,-apple-system,sans-serif; }
-  body { margin:0; background:var(--bg); color:#f8fafc; padding:12px; max-width:980px; margin-inline:auto; }
-  nav { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
-  nav a { color:#fff; text-decoration:none; background:var(--line); padding:8px 14px; border-radius:10px; font-weight:600; font-size:14px; }
-  nav a.cur { background:var(--acc); }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px; margin-bottom:12px; }
-  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
-  button { border:0; border-radius:10px; padding:9px 13px; font-weight:600; color:#fff; background:var(--line); cursor:pointer; font-size:14px; }
-  button.on { background:var(--acc); } button.ok { background:var(--ok); color:#052e16; } button.err { background:var(--err); }
-  input[type=number], select { background:#0f172a; color:#fff; border:1px solid #475569; border-radius:8px; padding:7px; width:78px; font-size:14px; }
-  select { width:auto; }
-  label { font-size:13px; color:var(--muted); display:flex; align-items:center; gap:5px; }
-  canvas { background:#0b1220; border-radius:10px; touch-action:none; width:100%; display:block; border:1px solid var(--line); }
-  .muted { color:var(--muted); font-size:13px; }
-  .msg { font-size:14px; margin:6px 0; min-height:20px; }
-  .msg.bad { color:#fca5a5; } .msg.good { color:#86efac; }
-  ol { margin:6px 0 0; padding-left:22px; font-size:13px; max-height:180px; overflow:auto; }
-  li.cur { color:var(--ok); font-weight:700; }
-  .hide { display:none; }
-  .two { display:grid; grid-template-columns:1fr; gap:12px; }
-  @media (min-width:820px) { .two { grid-template-columns:2fr 1fr; } }
+  .toolbar { display:flex; gap:10px 14px; flex-wrap:wrap; align-items:center; margin:10px 0; }
+  .toolbar .grp { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; }
+  .calgrid { display:grid; grid-template-columns:1fr auto; gap:8px 10px; align-items:center; }
+  .calgrid label { justify-content:space-between; width:100%; }
+  .calgrid input { width:92px; }
 </style>
 </head>
-<body>
-<nav><a href="/">🎙️ Giọng nói</a><a href="/dashboard">📊 Dashboard</a><a href="/map" class="cur">🗺️ Bản đồ</a><a href="/camera">📷 Camera</a></nav>
-
-<div class="row">
-  <button id="mGrid" class="on" onclick="setMode('grid')">🧭 Tìm đường ngắn nhất</button>
-  <button id="mDraw" onclick="setMode('draw')">✏️ Vẽ đường đi</button>
-</div>
-
-<div class="two">
-<div>
-  <!-- ===== GRID ===== -->
-  <div id="paneGrid" class="card">
-    <div class="row">
-      <label>Cột <input id="gCols" type="number" min="4" max="40" value="16"></label>
-      <label>Hàng <input id="gRows" type="number" min="4" max="40" value="12"></label>
-      <label>1 ô = <input id="cellCm" type="number" min="5" max="100" value="20"> cm</label>
-      <button onclick="resizeGrid()">Tạo lưới</button>
-      <button onclick="clearWalls()">Xoá vật cản</button>
-    </div>
-    <div class="row">
-      <button id="tWall" class="on" onclick="setTool('wall')">🧱 Vẽ vật cản</button>
-      <button id="tErase" onclick="setTool('erase')">🧽 Xoá</button>
-      <button id="tStart" onclick="setTool('start')">🚗 Điểm xuất phát</button>
-      <button id="tGoal" onclick="setTool('goal')">🏁 Đích</button>
-      <label>Xe hướng
-        <select id="heading" onchange="draw()"><option value="0">↑ Bắc</option><option value="1">→ Đông</option><option value="2">↓ Nam</option><option value="3">← Tây</option></select></label>
-      <label>An toàn <select id="safety"><option value="0">0 ô</option><option value="1" selected>1 ô</option><option value="2">2 ô</option></select></label>
-    </div>
-    <canvas id="cvGrid"></canvas>
-    <div class="row">
-      <button onclick="planGrid(false)">🔍 Tìm đường</button>
-      <button class="ok" onclick="planGrid(true)">▶ Chạy</button>
-      <button class="err" onclick="stopNav()">■ DỪNG</button>
-    </div>
+<body data-page="map">
+<div id="appbar"></div>
+<main class="page">
+  <div class="page-head">
+    <h1>Bản đồ &amp; tự lái</h1>
+    <p>Vẽ vật cản để xe tự tìm đường ngắn nhất, hoặc vẽ tay đường đi cho xe chạy theo.</p>
   </div>
 
-  <!-- ===== DRAW ===== -->
-  <div id="paneDraw" class="card hide">
-    <div class="row">
-      <label>Rộng <input id="areaW" type="number" min="50" max="1000" value="200"> cm</label>
-      <label>Cao <input id="areaH" type="number" min="50" max="1000" value="150"> cm</label>
-      <label>Xe hướng
-        <select id="dHeading"><option value="0">↑ Lên</option><option value="90">→ Phải</option><option value="180">↓ Xuống</option><option value="270">← Trái</option></select></label>
-      <button onclick="resizeDraw()">Áp dụng</button>
-      <button onclick="clearDraw()">Xoá nét vẽ</button>
-    </div>
-    <div class="muted">Vẽ một nét liền bằng chuột/ngón tay. Điểm đặt bút đầu tiên là vị trí xuất phát của xe.</div>
-    <canvas id="cvDraw"></canvas>
-    <div class="row">
-      <button onclick="planDraw(false)">🔍 Xem lệnh</button>
-      <button class="ok" onclick="planDraw(true)">▶ Chạy theo đường vẽ</button>
-      <button class="err" onclick="stopNav()">■ DỪNG</button>
-    </div>
+  <div class="seg" style="margin-bottom:16px">
+    <button id="mGrid" class="on" onclick="setMode('grid')">🧭 Tìm đường ngắn nhất</button>
+    <button id="mDraw" onclick="setMode('draw')">✏️ Vẽ đường đi</button>
   </div>
-  <div id="msg" class="msg"></div>
-</div>
 
-<div>
-  <div class="card">
-    <b>Lệnh sẽ chạy</b> <span id="eta" class="muted"></span>
-    <ol id="cmdList"></ol>
-  </div>
-  <div class="card">
-    <b>Hiệu chỉnh xe</b>
-    <div class="muted" style="margin:4px 0">Xe không có encoder nên đi theo thời gian. Hãy đo thực tế để đường đi chính xác.</div>
-    <div class="row"><label>Tốc độ đi <input id="calSpd" type="number" step="0.5" min="1"> cm/s</label></div>
-    <div class="row"><label>Quay <input id="calTurn" type="number" step="0.1" min="1"> ms/độ</label></div>
-    <div class="row"><button onclick="saveCal()">💾 Lưu</button></div>
-    <hr style="border-color:var(--line)">
-    <div class="row"><button onclick="calTest('fwd')">Chạy thử 2 giây</button>
-      <label>Đo được <input id="measCm" type="number" min="1" placeholder="cm"> cm</label>
-      <button onclick="calcSpd()">Tính</button></div>
-    <div class="row"><button onclick="calTest('turn')">Quay thử 90°</button>
-      <label>Quay thực <input id="measDeg" type="number" min="1" placeholder="độ"> °</label>
-      <button onclick="calcTurn()">Tính</button></div>
-  </div>
-</div>
-</div>
+  <div class="grid cols-21">
+    <div>
+      <!-- ===== GRID ===== -->
+      <div id="paneGrid" class="card">
+        <div class="toolbar">
+          <div class="grp">
+            <label>Cột <input id="gCols" type="number" min="4" max="40" value="16"></label>
+            <label>Hàng <input id="gRows" type="number" min="4" max="40" value="12"></label>
+            <label>1 ô = <input id="cellCm" type="number" min="5" max="100" value="20"> cm</label>
+          </div>
+          <div class="grp"><button class="btn-sm" onclick="resizeGrid()">Tạo lưới</button><button class="btn-sm" onclick="clearWalls()">Xoá vật cản</button></div>
+        </div>
+        <div class="toolbar">
+          <div class="seg">
+            <button id="tWall" class="on" onclick="setTool('wall')">🧱 Vật cản</button>
+            <button id="tErase" onclick="setTool('erase')">🧽 Xoá</button>
+            <button id="tStart" onclick="setTool('start')">🚗 Xuất phát</button>
+            <button id="tGoal" onclick="setTool('goal')">🏁 Đích</button>
+          </div>
+          <div class="grp">
+            <label>Hướng xe
+              <select id="heading" onchange="draw()"><option value="0">↑ Bắc</option><option value="1">→ Đông</option><option value="2">↓ Nam</option><option value="3">← Tây</option></select></label>
+            <label>An toàn
+              <select id="safety"><option value="0">0 ô</option><option value="1" selected>1 ô</option><option value="2">2 ô</option></select></label>
+          </div>
+        </div>
+        <canvas id="cvGrid" class="board"></canvas>
+        <div class="actions">
+          <button onclick="planGrid(false)">🔍 Tìm đường</button>
+          <button class="ok" onclick="planGrid(true)">▶ Chạy</button>
+          <button class="err" onclick="stopNav()">■ Dừng</button>
+        </div>
+      </div>
 
+      <!-- ===== DRAW ===== -->
+      <div id="paneDraw" class="card hide">
+        <div class="toolbar">
+          <div class="grp">
+            <label>Rộng <input id="areaW" type="number" min="50" max="1000" value="200"> cm</label>
+            <label>Cao <input id="areaH" type="number" min="50" max="1000" value="150"> cm</label>
+            <label>Xe hướng
+              <select id="dHeading"><option value="0">↑ Lên</option><option value="90">→ Phải</option><option value="180">↓ Xuống</option><option value="270">← Trái</option></select></label>
+          </div>
+          <div class="grp"><button class="btn-sm" onclick="resizeDraw()">Áp dụng</button><button class="btn-sm" onclick="clearDraw()">Xoá nét vẽ</button></div>
+        </div>
+        <div class="hint" style="margin-bottom:10px">Vẽ một nét liền bằng chuột hoặc ngón tay. Điểm đặt bút đầu tiên là vị trí xuất phát của xe.</div>
+        <canvas id="cvDraw" class="board"></canvas>
+        <div class="actions">
+          <button onclick="planDraw(false)">🔍 Xem lệnh</button>
+          <button class="ok" onclick="planDraw(true)">▶ Chạy theo đường vẽ</button>
+          <button class="err" onclick="stopNav()">■ Dừng</button>
+        </div>
+      </div>
+      <div id="msg" class="msg"></div>
+    </div>
+
+    <div>
+      <div class="card">
+        <div class="card-title"><span class="ico">🧾</span>Lệnh sẽ chạy <span class="right muted" id="eta"></span></div>
+        <ol id="cmdList" class="steps"></ol>
+        <div class="hint" id="cmdEmpty">Bấm “Tìm đường” hoặc “Xem lệnh” để xem danh sách lệnh.</div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span class="ico">🎯</span>Hiệu chỉnh xe</div>
+        <div class="hint" style="margin-bottom:12px">Xe không có encoder nên đi theo thời gian. Hãy đo thực tế để đường đi chính xác.</div>
+        <div class="calgrid">
+          <label>Tốc độ đi (cm/s) <input id="calSpd" type="number" step="0.5" min="1"></label><span></span>
+          <label>Quay (ms/độ) <input id="calTurn" type="number" step="0.1" min="1"></label>
+          <button class="btn-sm primary" onclick="saveCal()">💾 Lưu</button>
+        </div>
+        <hr>
+        <div class="calgrid">
+          <button class="btn-sm" onclick="calTest('fwd')">Chạy thử 2 giây</button><span></span>
+          <label>Đo được (cm) <input id="measCm" type="number" min="1" placeholder="cm"></label>
+          <button class="btn-sm" onclick="calcSpd()">Tính</button>
+          <button class="btn-sm" onclick="calTest('turn')">Quay thử 90°</button><span></span>
+          <label>Quay thực (°) <input id="measDeg" type="number" min="1" placeholder="độ"></label>
+          <button class="btn-sm" onclick="calcTurn()">Tính</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+<script src="/static/app.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const post = (u, b) => fetch(u, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(b || {})})
@@ -119,7 +123,7 @@ function setMode(m) {
   mode = m;
   $('paneGrid').classList.toggle('hide', m !== 'grid'); $('paneDraw').classList.toggle('hide', m !== 'draw');
   $('mGrid').className = m === 'grid' ? 'on' : ''; $('mDraw').className = m === 'draw' ? 'on' : '';
-  $('cmdList').textContent = ''; $('eta').textContent = ''; say('');
+  $('cmdList').textContent = ''; $('eta').textContent = ''; $('cmdEmpty').classList.remove('hide'); say('');
   m === 'grid' ? draw() : drawD();
 }
 
@@ -186,7 +190,7 @@ cv.addEventListener('pointermove', e => { if (painting && (tool === 'wall' || to
 function showCmds(j) {
   const ol = $('cmdList'); ol.textContent = '';
   j.commands.forEach(c => { const li = document.createElement('li'); li.textContent = c.desc + ` (${(c.ms / 1000).toFixed(2)}s)`; ol.appendChild(li); });
-  $('eta').textContent = `· ${j.commands.length} lệnh, ~${j.est_seconds}s`;
+  $('eta').textContent = `${j.commands.length} lệnh · ~${j.est_seconds}s`; $('cmdEmpty').classList.add('hide');
 }
 async function planGrid(run) {
   say('');

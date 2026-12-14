@@ -208,3 +208,11 @@ def test_arc_and_curvature_commands_build_correct_urls(monkeypatch):
     assert urls == ["http://1.2.3.4/c?x=q&t=1500", "http://1.2.3.4/a?x=30"]
     assert vs.LABEL_MAP["tien_trai"][1] == "q" and vs.LABEL_MAP["tien_phai"][1] == "e"
     assert "tien_trai" in vs.COMMANDS and "tien_phai" in vs.COMMANDS
+
+
+def test_all_pages_use_shared_design_system(client):
+    for url in ("/", "/dashboard", "/map", "/camera"):
+        html = client.get(url).text
+        assert "/static/style.css" in html and "/static/app.js" in html and 'id="appbar"' in html
+    for asset in ("/static/style.css", "/static/app.js"):
+        assert client.get(asset).status_code == 200

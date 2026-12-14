@@ -2,74 +2,75 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-<title>Camera — Nhận diện vật thể</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#080d1c">
+<title>Camera — Xe Tự Hành</title>
+<link rel="stylesheet" href="/static/style.css">
 <style>
-  :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --muted:#94a3b8; --acc:#3b82f6; --ok:#22c55e; --err:#ef4444; }
-  * { box-sizing:border-box; font-family:system-ui,-apple-system,sans-serif; }
-  body { margin:0; background:var(--bg); color:#f8fafc; padding:12px; max-width:760px; margin-inline:auto; }
-  nav { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
-  nav a { color:#fff; text-decoration:none; background:var(--line); padding:8px 14px; border-radius:10px; font-weight:600; font-size:14px; }
-  nav a.cur { background:var(--acc); }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px; margin-bottom:12px; }
-  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
-  button { border:0; border-radius:10px; padding:10px 14px; font-weight:600; color:#fff; background:var(--line); cursor:pointer; font-size:14px; }
-  button.primary { background:var(--acc); } button.err { background:var(--err); }
-  label { font-size:13px; color:var(--muted); display:flex; align-items:center; gap:6px; }
-  .stage { position:relative; width:100%; background:#000; border-radius:12px; overflow:hidden; line-height:0; min-height:180px; }
+  .stage { position:relative; width:100%; background:#000; border-radius:14px; overflow:hidden; line-height:0; min-height:200px; box-shadow:0 0 0 1px var(--line-2); }
   .stage video, .stage canvas { width:100%; height:auto; display:block; }
   .stage canvas { position:absolute; inset:0; }
-  .status { font-size:14px; color:var(--muted); min-height:20px; }
-  .status.bad { color:#fca5a5; }
-  .tags { display:flex; flex-wrap:wrap; gap:6px; min-height:34px; }
-  .tag { background:#0f172a; border:1px solid var(--line); border-radius:999px; padding:5px 12px; font-size:15px; font-weight:600; }
-  input[type=text] { background:#0f172a; color:#fff; border:1px solid #475569; border-radius:10px; padding:10px; font-size:15px; flex:1; min-width:140px; }
-  .tag.mine { border-color:#a78bfa; background:#2e1065; }
-  .item { display:flex; justify-content:space-between; align-items:center; background:#0f172a; border:1px solid var(--line); border-radius:10px; padding:6px 10px; margin-top:6px; font-size:14px; }
-  .item button { padding:4px 10px; background:#7f1d1d; }
-  ol { margin:6px 0 0; padding-left:22px; font-size:13px; max-height:170px; overflow:auto; color:#cbd5e1; }
+  .opts { display:flex; flex-wrap:wrap; gap:10px 20px; margin-top:12px; align-items:center; }
+  .opts input[type=range] { flex:none; width:150px; min-width:0; }
+  .item { display:flex; justify-content:space-between; align-items:center; background:rgba(0,0,0,.28); box-shadow:inset 0 0 0 1px var(--line); border-radius:11px; padding:7px 8px 7px 12px; margin-top:8px; font-size:14px; }
+  .item button { min-height:30px; padding:3px 11px; background:rgba(248,113,113,.18); color:#fecaca; }
+  ol.log { margin:8px 0 0; padding:0; list-style:none; max-height:220px; overflow:auto; font-size:13px; color:#cbd5e8; }
+  ol.log li { padding:6px 4px; border-bottom:1px solid var(--line); }
 </style>
 </head>
-<body>
-<nav><a href="/">🎙️ Giọng nói</a><a href="/dashboard">📊 Dashboard</a><a href="/map">🗺️ Bản đồ</a><a href="/camera" class="cur">📷 Camera</a></nav>
-
-<div class="card">
-  <div class="stage"><video id="vid" playsinline muted></video><canvas id="cv"></canvas></div>
-  <div class="row">
-    <button id="btnStart" class="primary" onclick="startCam()">📷 Bật camera</button>
-    <button onclick="flipCam()">🔄 Đổi camera</button>
-    <button class="err" onclick="stopCam()">⏹ Tắt</button>
+<body data-page="camera">
+<div id="appbar"></div>
+<main class="page">
+  <div class="page-head">
+    <h1>Camera nhận diện</h1>
+    <p>Dùng camera điện thoại để nhận diện vật thể, ghi tên tiếng Việt và phát hình lên Dashboard.</p>
   </div>
-  <div class="row">
-    <label>Độ tin cậy tối thiểu <input id="minScore" type="range" min="30" max="90" value="50" oninput="ms.textContent=this.value+'%'"> <b id="ms">50%</b></label>
-    <label><input id="speak" type="checkbox"> 🔊 Đọc tên vật thể</label>
-    <label><input id="live" type="checkbox" checked> 📡 Phát lên Dashboard</label>
+
+  <div class="grid cols-21">
+    <div>
+      <div class="card">
+        <div class="stage"><video id="vid" playsinline muted></video><canvas id="cv"></canvas></div>
+        <div class="row">
+          <button id="btnStart" class="primary" onclick="startCam()">📷 Bật camera</button>
+          <button onclick="flipCam()">🔄 Đổi camera</button>
+          <button class="err" onclick="stopCam()">⏹ Tắt</button>
+        </div>
+        <div class="opts">
+          <label>Độ tin cậy tối thiểu <input id="minScore" type="range" min="30" max="90" value="50" oninput="ms.textContent=this.value+'%'"> <b id="ms">50%</b></label>
+          <label class="switch"><input id="speak" type="checkbox"> 🔊 Đọc tên vật thể</label>
+          <label class="switch"><input id="live" type="checkbox" checked> 📡 Phát lên Dashboard</label>
+        </div>
+        <div id="status" class="console">Bấm “Bật camera” rồi cho phép truy cập camera.</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="ico">👁️</span>Đang thấy</div>
+        <div id="now" class="tags"></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <div class="card-title"><span class="ico">🧠</span>Dạy vật mới</div>
+        <div class="hint">Bật camera, hướng vào vật cần dạy, đặt tên rồi <b>giữ</b> nút chụp để lấy nhiều mẫu (xoay vật, đổi góc, ~30 mẫu/vật). Hãy dạy thêm nhãn <b>“Nền”</b> khi camera không thấy vật nào. Cần ít nhất 2 nhãn.</div>
+        <div class="row">
+          <input id="teachName" type="text" placeholder="Tên vật (vd: Cốc của tôi)" maxlength="40">
+          <button id="btnShot" class="primary" style="touch-action:none">📸 Giữ để chụp</button>
+        </div>
+        <div id="teachMsg" class="status"></div>
+        <div id="taught"></div>
+        <div class="row"><button class="err btn-sm" onclick="clearAllTaught()">🗑 Xóa tất cả vật đã dạy</button></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="ico">📜</span>Nhật ký phát hiện</div>
+        <div class="hint">Vật thể mới xuất hiện</div>
+        <ol id="log" class="log"></ol>
+      </div>
+    </div>
   </div>
-  <div id="status" class="status">Bấm "Bật camera" rồi cho phép truy cập camera.</div>
-</div>
-
-<div class="card">
-  <b>Đang thấy</b>
-  <div id="now" class="tags"></div>
-</div>
-
-<div class="card">
-  <b>🧠 Dạy vật mới</b>
-  <div class="status" style="margin:4px 0">Bật camera, hướng vào vật cần dạy, đặt tên rồi <b>giữ</b> nút chụp để lấy nhiều mẫu (xoay vật, đổi góc, ~30 mẫu/vật). Hãy dạy thêm một nhãn <b>"Nền"</b> khi camera không thấy vật nào. Cần ít nhất 2 nhãn để nhận diện.</div>
-  <div class="row">
-    <input id="teachName" type="text" placeholder="Tên vật (vd: Cốc của tôi)" maxlength="40">
-    <button id="btnShot" class="primary" style="touch-action:none">📸 Giữ để chụp</button>
-  </div>
-  <div id="teachMsg" class="status"></div>
-  <div id="taught"></div>
-  <div class="row"><button class="err" onclick="clearAllTaught()">🗑 Xóa tất cả vật đã dạy</button></div>
-</div>
-
-<div class="card">
-  <b>Nhật ký phát hiện</b> <span class="status">(vật thể mới xuất hiện)</span>
-  <ol id="log"></ol>
-</div>
-
+</main>
+<script src="/static/app.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const VI = {person:'người', bicycle:'xe đạp', car:'ô tô', motorcycle:'xe máy', airplane:'máy bay', bus:'xe buýt', train:'tàu hỏa', truck:'xe tải',
