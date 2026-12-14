@@ -29,9 +29,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import asr_whisper
+import embeddings
 import navigation as nav
 import vision_assets
-from features import extract_features, load_wav_16k, save_wav_16k
+from features import load_wav_16k, save_wav_16k
 from nlp_voice import parse_vietnamese_command
 from train_voice import COMMANDS, train_from_dataset
 
@@ -276,7 +277,10 @@ async def api_predict_audio(
 
     raw = await file.read()
     samples = load_wav_16k(raw)
-    feat = extract_features(samples).reshape(1, -1)
+    kind = state.model_bundle.get("feature", "mfcc")      # model cu (khong co khoa nay) dung MFCC
+    if kind == "emb" and not embeddings.ensure_models():
+        return {"ok": False, "error": "Thieu model nhung giong noi (can Internet 1 lan hoac cai onnxruntime). Xem terminal server."}
+    feat = embeddings.extract(samples, kind).reshape(1, -1)
 
     clf = state.model_bundle["model"]
     probs = clf.predict_proba(feat)[0]
@@ -610,6 +614,7 @@ if __name__ == "__main__":
     ensure_ssl_cert(lan_ip)
     port = int(os.getenv("VOICE_PORT", "8443"))
     threading.Thread(target=_poll_telemetry, daemon=True).start()
+    threading.Thread(target=embeddings.ensure_models, daemon=True).start()
     if not vision_assets.is_ready():
         vision_assets.ensure_assets()
     print("=" * 60)

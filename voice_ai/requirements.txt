@@ -4,6 +4,7 @@ python-multipart
 requests
 cryptography
 joblib
+onnxruntime
 numpy
 scipy
 scikit-learn

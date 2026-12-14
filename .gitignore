@@ -7,3 +7,4 @@ voice_ai/cert.pem
 # Model nhan dien vat the tai ve tu dong (vision_assets.py)
 voice_ai/static/vendor/
 voice_ai/custom_objects.json
+voice_ai/models/

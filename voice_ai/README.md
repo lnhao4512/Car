@@ -5,7 +5,8 @@
 ```text
 xe_do_line/voice_ai/
 ├── features.py       # Trích 99 đặc trưng âm thanh (MFCC + Delta + Spectral)
-├── train_voice.py    # Huấn luyện & so sánh Baseline, RandomForest, SVM, MLP
+├── embeddings.py     # Đặc trưng từ model nhúng giọng nói đã huấn luyện sẵn (ONNX, tự tải ~2.4 MB)
+├── train_voice.py    # Huấn luyện, so sánh MFCC vs model nhúng, kiểm tra cả trên mẫu bị méo
 ├── nlp_voice.py      # Phân tích câu tiếng Việt tự nhiên (Web Speech API)
 ├── voice_server.py   # Máy chủ HTTPS FastAPI phục vụ web điện thoại & gửi lệnh ESP32
 ├── navigation.py     # A* tìm đường ngắn nhất, đổi nét vẽ → lệnh, bộ chạy lộ trình
@@ -73,3 +74,13 @@ Mở `https://<IP_LAPTOP>:8443/camera` **trên điện thoại** → *Bật came
 Trên trang `/camera` (điện thoại) giữ bật ô **📡 Phát lên Dashboard**. Điện thoại ghép khung hình + khung nhận diện thành ảnh JPEG (640 px, khoảng 8 khung/giây) gửi lên server; trang `/dashboard` (laptop) hiện **● LIVE** và phát lại dạng MJPEG. Bấm vào ảnh để xem toàn màn hình. Tắt ô phát hoặc tắt camera thì Dashboard báo "Chưa có tín hiệu" sau ~3 giây.
 - Tốc độ thực tế phụ thuộc điện thoại và Wi-Fi. Nếu giật, thử giảm số vật thể trong khung hình hoặc đứng gần router hơn.
 - Ảnh chỉ đi trong mạng nội bộ qua server của bạn, không gửi ra Internet, và không được lưu ra đĩa.
+
+## 5. Train giọng nói chính xác hơn (Tiến / Lùi / Trái / Phải / Dừng / Né)
+
+Nút **Huấn luyện mô hình AI ngay** giờ dùng **model nhúng giọng nói đã huấn luyện sẵn** (mel-spectrogram + embedding 96 chiều, ONNX, từ dự án openWakeWord) rồi chỉ train phần phân loại trên giọng của bạn. Lần đầu server tự tải 2 file (~2.4 MB) vào `voice_ai/models/` (cần Internet và `pip install onnxruntime`); nếu không tải được sẽ quay về MFCC như cũ.
+
+- Mỗi mẫu được nhân thêm (nói nhanh/chậm, có ồn, nói nhỏ) **chỉ trong lúc train**; điểm kiểm tra tách theo mẫu gốc nên không rò dữ liệu.
+- Báo cáo có 2 điểm: **sạch** (như lúc thu) và **méo** (nói nhanh/chậm, ồn, nhỏ). Mô hình tốt nhất được chọn theo trung bình hai điểm, nên ít "ảo" hơn.
+- Nếu có ít hơn 20 mẫu *Nhiễu nền*, hệ thống tự thêm nhiễu tổng hợp để xe biết từ chối âm thanh không phải lệnh. Vẫn nên thu nhiễu thật (tiếng quạt, tiếng xe chạy, tiếng nói chuyện).
+- Kết quả đo trên bộ dữ liệu mẫu 95 clip: MFCC cũ đạt ~83% khi âm thanh bị méo và nhầm trái↔phải 23/180 lượt; model nhúng đạt ~96% và 0 lượt nhầm. Đây là thử nghiệm cùng một người nói; ngoài đời cần thu thêm giọng/khoảng cách khác nhau.
+- Chạy bằng dòng lệnh: `python voice_ai/train_voice.py`.
