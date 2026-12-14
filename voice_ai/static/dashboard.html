@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#080d1c">
+<meta name="theme-color" content="#05080f">
 <title>Dashboard — Xe Tự Hành</title>
 <link rel="stylesheet" href="/static/style.css">
 <style>
@@ -76,7 +76,7 @@
     <div class="card">
       <div class="card-title"><span class="ico">📈</span>Khoảng cách theo thời gian <span class="right muted">2 phút gần nhất</span></div>
       <canvas id="chart" width="900" height="200"></canvas>
-      <div class="legend"><span><i style="background:#60a5fa"></i>Trái</span><span><i style="background:#34d399"></i>Giữa</span><span><i style="background:#fbbf24"></i>Phải</span></div>
+      <div class="legend"><span><i style="background:#5b8fd9"></i>Trái</span><span><i style="background:#2bb487"></i>Giữa</span><span><i style="background:#d9a22b"></i>Phải</span></div>
     </div>
   </div>
 
@@ -131,7 +131,7 @@ function drawChart(hist) {
   }
   if (hist.length < 2) return;
   const t1 = hist[hist.length-1][0], span = 120;
-  [[1,'#34d399'],[2,'#60a5fa'],[3,'#fbbf24']].forEach(([i, col]) => {
+  [[1,'#2bb487'],[2,'#5b8fd9'],[3,'#d9a22b']].forEach(([i, col]) => {
     x.strokeStyle = col; x.lineWidth = 2; x.beginPath(); let pen = false;
     hist.forEach(h => {
       const v = h[i]; if (v == null) { pen = false; return; }
