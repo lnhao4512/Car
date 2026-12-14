@@ -149,3 +149,22 @@ def test_transcribe_missing_dependency_is_reported(client, monkeypatch):
     finally:
         wav.unlink()
     assert r.json()["ok"] is False and "faster-whisper" in r.json()["error"]
+
+
+def test_vision_report_shows_in_telemetry(client):
+    r = client.post("/api/vision/report", json={"objects": [{"label": "person", "vi": "người", "score": 0.91}]})
+    assert r.json()["ok"]
+    v = client.get("/api/telemetry").json()["vision"]
+    assert v["objects"][0]["vi"] == "người" and v["ts"] > 0
+    assert client.post("/api/vision/report", json={"objects": [{}] * 51}).status_code == 422
+
+
+def test_camera_page_and_static_assets(client):
+    assert "camera" in client.get("/camera").text.lower()
+    assert client.get("/static/map.html").status_code == 200
+    assert client.get("/api/vision/assets").json() == {"ready": vs.vision_assets.is_ready()}
+
+
+def test_vision_assets_not_ready_when_missing(monkeypatch, tmp_path):
+    monkeypatch.setattr(vs.vision_assets, "VENDOR", tmp_path)
+    assert vs.vision_assets.is_ready() is False

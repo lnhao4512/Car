@@ -24,10 +24,12 @@ from cryptography.x509.oid import NameOID
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import asr_whisper
 import navigation as nav
+import vision_assets
 from features import extract_features, load_wav_16k, save_wav_16k
 from nlp_voice import parse_vietnamese_command
 from train_voice import COMMANDS, train_from_dataset
@@ -119,6 +121,7 @@ class State:
     model_bundle = None
     report = None
     last_voice: dict = None
+    vision: dict = {"ts": 0, "objects": []}
     telemetry: dict = {"online": False}
     history = deque(maxlen=120)      # (ts, g, t, p) cho do thi dashboard
     events = deque(maxlen=60)        # nhat ky lenh gui xe
@@ -133,6 +136,7 @@ if REPORT_PATH.exists():
     state.report = json.loads(REPORT_PATH.read_text(encoding="utf-8"))
 
 app = FastAPI(title="Xe Do Line - Voice AI Server")
+app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 
 
 def send_to_esp32(kind: str, val: str, duration_ms: int = 600, source: str = "manual"):
@@ -405,6 +409,28 @@ def dashboard_page():
     return HTMLResponse((BASE_DIR / "static" / "dashboard.html").read_text(encoding="utf-8"))
 
 
+class VisionReq(BaseModel):
+    objects: list[dict] = Field(default_factory=list, max_length=50)
+
+
+@app.get("/camera")
+def camera_page():
+    return HTMLResponse((BASE_DIR / "static" / "camera.html").read_text(encoding="utf-8"))
+
+
+@app.get("/api/vision/assets")
+def api_vision_assets():
+    return {"ready": vision_assets.is_ready()}
+
+
+@app.post("/api/vision/report")
+def api_vision_report(req: VisionReq):
+    objs = [{"label": str(o.get("label", ""))[:40], "vi": str(o.get("vi", ""))[:40],
+             "score": float(o.get("score", 0) or 0)} for o in req.objects]
+    state.vision = {"ts": time.time(), "objects": objs}
+    return {"ok": True}
+
+
 @app.get("/map")
 def map_page():
     return HTMLResponse((BASE_DIR / "static" / "map.html").read_text(encoding="utf-8"))
@@ -420,6 +446,7 @@ def api_telemetry():
         "history": [list(h) for h in state.history],
         "events": list(state.events)[:25],
         "voice": state.last_voice,
+        "vision": state.vision,
         "nav": runner.status(),
         "model": {"loaded": state.model_bundle is not None, "name": best,
                   "accuracy": (rep.get("models", {}).get(best, {}) or {}).get("accuracy") if best else None,
@@ -499,9 +526,11 @@ if __name__ == "__main__":
     ensure_ssl_cert(lan_ip)
     port = int(os.getenv("VOICE_PORT", "8443"))
     threading.Thread(target=_poll_telemetry, daemon=True).start()
+    if not vision_assets.is_ready():
+        vision_assets.ensure_assets()
     print("=" * 60)
     print(f"MO TREN DIEN THOAI: https://{lan_ip}:{port}")
-    print(f"Dashboard: https://{lan_ip}:{port}/dashboard   |   Ban do: https://{lan_ip}:{port}/map")
+    print(f"Dashboard: https://{lan_ip}:{port}/dashboard   |   Ban do: https://{lan_ip}:{port}/map   |   Camera: https://{lan_ip}:{port}/camera")
     print("(Neu trinh duyet bao ket noi khong rieng tu -> bam Nang cao / Tiep tuc)")
     print("=" * 60)
     uvicorn.run(app, host="0.0.0.0", port=port, ssl_keyfile=str(KEY_PATH), ssl_certfile=str(CERT_PATH))

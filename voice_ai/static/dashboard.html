@@ -37,7 +37,7 @@
 </style>
 </head>
 <body>
-<nav><a href="/">🎙️ Giọng nói</a><a href="/dashboard" class="cur">📊 Dashboard</a><a href="/map">🗺️ Bản đồ</a></nav>
+<nav><a href="/">🎙️ Giọng nói</a><a href="/dashboard" class="cur">📊 Dashboard</a><a href="/map">🗺️ Bản đồ</a><a href="/camera">📷 Camera</a></nav>
 <h2>📊 Dashboard xe <span id="conn" class="pill">...</span></h2>
 
 <div class="grid">
@@ -81,6 +81,12 @@
     <div class="kv"><span>Lần nhận diện gần nhất</span><b id="vlast">--</b></div>
     <div class="kv"><span>Độ tin cậy</span><b id="vconf">--</b></div>
     <div class="muted" style="margin-top:8px" id="counts"></div>
+  </div>
+
+  <div class="card">
+    <h3>Camera — vật thể đang thấy</h3>
+    <div id="vis" style="min-height:44px;font-size:16px;font-weight:600">--</div>
+    <div class="muted" id="visAge" style="margin-top:6px">Mở trang Camera trên điện thoại để bật nhận diện.</div>
   </div>
 
   <div class="card">
@@ -156,6 +162,12 @@ async function tick() {
     [new Date(e.ts * 1000).toLocaleTimeString('vi-VN'), CMD[e.val] || e.val, e.ms || '', e.source, e.ok ? '✓' : '✗']
       .forEach(t => { tr.insertCell().textContent = t; });
   });
+  const vz = d.vision || {}, age = vz.ts ? d.server_ts - vz.ts : null;
+  if (age !== null && age < 5) {
+    const c = {}; (vz.objects || []).forEach(o => { const n = o.vi || o.label; c[n] = (c[n] || 0) + 1; });
+    $('vis').textContent = Object.keys(c).length ? Object.entries(c).map(([k, v]) => v > 1 ? `${k} ×${v}` : k).join(' · ') : 'Không thấy vật thể nào';
+    $('visAge').textContent = 'Cập nhật ' + age.toFixed(0) + ' giây trước';
+  } else { $('vis').textContent = '--'; $('visAge').textContent = 'Camera chưa bật. Mở trang Camera trên điện thoại.'; }
   drawChart(d.history || []);
 }
 tick(); setInterval(tick, 1000);

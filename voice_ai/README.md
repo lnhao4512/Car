@@ -14,7 +14,8 @@ xe_do_line/voice_ai/
 └── static/
     ├── index.html      # Điện thoại: Điều khiển AI + Thu âm & Train
     ├── dashboard.html  # /dashboard: siêu âm, trạng thái, biểu đồ, nhật ký lệnh
-    └── map.html        # /map: tìm đường ngắn nhất trên lưới + vẽ đường đi
+    ├── map.html        # /map: tìm đường ngắn nhất trên lưới + vẽ đường đi
+    └── camera.html     # /camera: camera điện thoại nhận diện vật thể
 ```
 
 ## 2. Cách chạy từ đầu đến cuối
@@ -55,3 +56,11 @@ Sai số sẽ tích lũy trên lộ trình dài (trượt bánh, pin yếu, đ�
 - Nút **Nhấn giữ để nói (AI tự train)**: model của bạn, nhận từ khóa Tiến/Lùi/Trái/Phải/Dừng/Né.
 - Nút **Whisper**: model nhận diện tiếng nói có sẵn, hiểu cả câu như "quay trái 2 giây". Cài thêm `pip install faster-whisper` (lần đầu tự tải model, cần Internet; đặt `WHISPER_MODEL=base` nếu máy yếu).
 - Mẹo cho model tự train: thu thêm mẫu **Nhiễu nền** (hiện chỉ có 3 mẫu) và thu ở nhiều giọng/khoảng cách.
+
+## 4. Camera nhận diện vật thể
+
+Mở `https://<IP_LAPTOP>:8443/camera` **trên điện thoại** → *Bật camera* (cho phép truy cập camera). Model **COCO-SSD** (TensorFlow.js) chạy ngay trên điện thoại, nhận diện **80 loại vật thể** (người, ô tô, xe máy, chó, mèo, chai, ghế, laptop, điện thoại...), vẽ khung kèm **tên tiếng Việt** và độ tin cậy, ghi nhật ký vật thể mới xuất hiện, có tùy chọn đọc tên bằng giọng nói. Dashboard hiển thị vật thể đang thấy.
+
+- Lần đầu chạy server sẽ tự tải thư viện + model (~32 MB, cần Internet) vào `static/vendor/` (không commit lên git). Có thể tải trước bằng `python voice_ai/vision_assets.py`. Sau đó điện thoại không cần Internet.
+- Nút *Đổi camera* chuyển camera sau/trước; thanh trượt chỉnh độ tin cậy tối thiểu.
+- Model chỉ biết 80 loại COCO. Muốn nhận diện đồ vật riêng (ví dụ một món đồ chơi cụ thể) cần train model riêng (ví dụ Teachable Machine hoặc YOLO).
