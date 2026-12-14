@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Bản đồ — Xe Tự Hành</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --muted:#94a3b8; --acc:#3b82f6; --ok:#22c55e; --err:#ef4444; --warn:#f59e0b; }
+  * { box-sizing:border-box; font-family:system-ui,-apple-system,sans-serif; }
+  body { margin:0; background:var(--bg); color:#f8fafc; padding:12px; max-width:980px; margin-inline:auto; }
+  nav { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
+  nav a { color:#fff; text-decoration:none; background:var(--line); padding:8px 14px; border-radius:10px; font-weight:600; font-size:14px; }
+  nav a.cur { background:var(--acc); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px; margin-bottom:12px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+  button { border:0; border-radius:10px; padding:9px 13px; font-weight:600; color:#fff; background:var(--line); cursor:pointer; font-size:14px; }
+  button.on { background:var(--acc); } button.ok { background:var(--ok); color:#052e16; } button.err { background:var(--err); }
+  input[type=number], select { background:#0f172a; color:#fff; border:1px solid #475569; border-radius:8px; padding:7px; width:78px; font-size:14px; }
+  select { width:auto; }
+  label { font-size:13px; color:var(--muted); display:flex; align-items:center; gap:5px; }
+  canvas { background:#0b1220; border-radius:10px; touch-action:none; width:100%; display:block; border:1px solid var(--line); }
+  .muted { color:var(--muted); font-size:13px; }
+  .msg { font-size:14px; margin:6px 0; min-height:20px; }
+  .msg.bad { color:#fca5a5; } .msg.good { color:#86efac; }
+  ol { margin:6px 0 0; padding-left:22px; font-size:13px; max-height:180px; overflow:auto; }
+  li.cur { color:var(--ok); font-weight:700; }
+  .hide { display:none; }
+  .two { display:grid; grid-template-columns:1fr; gap:12px; }
+  @media (min-width:820px) { .two { grid-template-columns:2fr 1fr; } }
+</style>
+</head>
+<body>
+<nav><a href="/">🎙️ Giọng nói</a><a href="/dashboard">📊 Dashboard</a><a href="/map" class="cur">🗺️ Bản đồ</a></nav>
+
+<div class="row">
+  <button id="mGrid" class="on" onclick="setMode('grid')">🧭 Tìm đường ngắn nhất</button>
+  <button id="mDraw" onclick="setMode('draw')">✏️ Vẽ đường đi</button>
+</div>
+
+<div class="two">
+<div>
+  <!-- ===== GRID ===== -->
+  <div id="paneGrid" class="card">
+    <div class="row">
+      <label>Cột <input id="gCols" type="number" min="4" max="40" value="16"></label>
+      <label>Hàng <input id="gRows" type="number" min="4" max="40" value="12"></label>
+      <label>1 ô = <input id="cellCm" type="number" min="5" max="100" value="20"> cm</label>
+      <button onclick="resizeGrid()">Tạo lưới</button>
+      <button onclick="clearWalls()">Xoá vật cản</button>
+    </div>
+    <div class="row">
+      <button id="tWall" class="on" onclick="setTool('wall')">🧱 Vẽ vật cản</button>
+      <button id="tErase" onclick="setTool('erase')">🧽 Xoá</button>
+      <button id="tStart" onclick="setTool('start')">🚗 Điểm xuất phát</button>
+      <button id="tGoal" onclick="setTool('goal')">🏁 Đích</button>
+      <label>Xe hướng
+        <select id="heading" onchange="draw()"><option value="0">↑ Bắc</option><option value="1">→ Đông</option><option value="2">↓ Nam</option><option value="3">← Tây</option></select></label>
+      <label>An toàn <select id="safety"><option value="0">0 ô</option><option value="1" selected>1 ô</option><option value="2">2 ô</option></select></label>
+    </div>
+    <canvas id="cvGrid"></canvas>
+    <div class="row">
+      <button onclick="planGrid(false)">🔍 Tìm đường</button>
+      <button class="ok" onclick="planGrid(true)">▶ Chạy</button>
+      <button class="err" onclick="stopNav()">■ DỪNG</button>
+    </div>
+  </div>
+
+  <!-- ===== DRAW ===== -->
+  <div id="paneDraw" class="card hide">
+    <div class="row">
+      <label>Rộng <input id="areaW" type="number" min="50" max="1000" value="200"> cm</label>
+      <label>Cao <input id="areaH" type="number" min="50" max="1000" value="150"> cm</label>
+      <label>Xe hướng
+        <select id="dHeading"><option value="0">↑ Lên</option><option value="90">→ Phải</option><option value="180">↓ Xuống</option><option value="270">← Trái</option></select></label>
+      <button onclick="resizeDraw()">Áp dụng</button>
+      <button onclick="clearDraw()">Xoá nét vẽ</button>
+    </div>
+    <div class="muted">Vẽ một nét liền bằng chuột/ngón tay. Điểm đặt bút đầu tiên là vị trí xuất phát của xe.</div>
+    <canvas id="cvDraw"></canvas>
+    <div class="row">
+      <button onclick="planDraw(false)">🔍 Xem lệnh</button>
+      <button class="ok" onclick="planDraw(true)">▶ Chạy theo đường vẽ</button>
+      <button class="err" onclick="stopNav()">■ DỪNG</button>
+    </div>
+  </div>
+  <div id="msg" class="msg"></div>
+</div>
+
+<div>
+  <div class="card">
+    <b>Lệnh sẽ chạy</b> <span id="eta" class="muted"></span>
+    <ol id="cmdList"></ol>
+  </div>
+  <div class="card">
+    <b>Hiệu chỉnh xe</b>
+    <div class="muted" style="margin:4px 0">Xe không có encoder nên đi theo thời gian. Hãy đo thực tế để đường đi chính xác.</div>
+    <div class="row"><label>Tốc độ đi <input id="calSpd" type="number" step="0.5" min="1"> cm/s</label></div>
+    <div class="row"><label>Quay <input id="calTurn" type="number" step="0.1" min="1"> ms/độ</label></div>
+    <div class="row"><button onclick="saveCal()">💾 Lưu</button></div>
+    <hr style="border-color:var(--line)">
+    <div class="row"><button onclick="calTest('fwd')">Chạy thử 2 giây</button>
+      <label>Đo được <input id="measCm" type="number" min="1" placeholder="cm"> cm</label>
+      <button onclick="calcSpd()">Tính</button></div>
+    <div class="row"><button onclick="calTest('turn')">Quay thử 90°</button>
+      <label>Quay thực <input id="measDeg" type="number" min="1" placeholder="độ"> °</label>
+      <button onclick="calcTurn()">Tính</button></div>
+  </div>
+</div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const post = (u, b) => fetch(u, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(b || {})})
+  .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.detail || ('Lỗi ' + r.status)); return j; });
+function say(t, good) { $('msg').textContent = t; $('msg').className = 'msg ' + (good ? 'good' : t ? 'bad' : ''); }
+let mode = 'grid', cal = {cm_per_s:25, ms_per_deg:6.1};
+
+function setMode(m) {
+  mode = m;
+  $('paneGrid').classList.toggle('hide', m !== 'grid'); $('paneDraw').classList.toggle('hide', m !== 'draw');
+  $('mGrid').className = m === 'grid' ? 'on' : ''; $('mDraw').className = m === 'draw' ? 'on' : '';
+  $('cmdList').textContent = ''; $('eta').textContent = ''; say('');
+  m === 'grid' ? draw() : drawD();
+}
+
+// ================= GRID =================
+let rows = 12, cols = 16, grid = [], start = [rows - 1, 0], goal = [0, cols - 1], tool = 'wall', route = [], painting = false;
+const cv = $('cvGrid'), cx = cv.getContext('2d');
+function newGrid() { grid = Array.from({length: rows}, () => Array(cols).fill(0)); }
+function resizeGrid() {
+  cols = Math.max(4, Math.min(40, +$('gCols').value || 16)); rows = Math.max(4, Math.min(40, +$('gRows').value || 12));
+  newGrid(); start = [rows - 1, 0]; goal = [0, cols - 1]; route = []; draw();
+}
+function clearWalls() { newGrid(); route = []; draw(); }
+function setTool(t) { tool = t; ['Wall','Erase','Start','Goal'].forEach(n => $('t' + n).className = (t === n.toLowerCase() ? 'on' : '')); }
+function cell() { return cv.width / cols; }
+function fitCanvas() {
+  const w = Math.min(cv.parentElement.clientWidth - 24, 760);
+  cv.width = w; cv.height = Math.round(w * rows / cols); cv.style.height = cv.height + 'px';
+}
+let pose = null; // {x,y,heading} tu server (cm) khi dang chay
+function draw() {
+  fitCanvas(); const s = cell();
+  cx.clearRect(0, 0, cv.width, cv.height);
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    cx.fillStyle = grid[r][c] ? '#64748b' : ((r + c) % 2 ? '#0f1a30' : '#0b1220');
+    cx.fillRect(c * s, r * s, s, s);
+  }
+  cx.strokeStyle = '#1e293b'; cx.lineWidth = 1;
+  for (let i = 0; i <= cols; i++) { cx.beginPath(); cx.moveTo(i * s, 0); cx.lineTo(i * s, cv.height); cx.stroke(); }
+  for (let i = 0; i <= rows; i++) { cx.beginPath(); cx.moveTo(0, i * s); cx.lineTo(cv.width, i * s); cx.stroke(); }
+  if (route.length) {
+    cx.strokeStyle = '#38bdf8'; cx.lineWidth = Math.max(3, s / 5); cx.lineJoin = 'round'; cx.beginPath();
+    route.forEach(([r, c], i) => { const x = (c + .5) * s, y = (r + .5) * s; i ? cx.lineTo(x, y) : cx.moveTo(x, y); });
+    cx.stroke();
+  }
+  cx.font = Math.floor(s * .7) + 'px sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle';
+  cx.fillText('🏁', (goal[1] + .5) * s, (goal[0] + .5) * s);
+  let cr = start[0] + .5, cc = start[1] + .5, hd = (+$('heading').value) * 90;
+  if (pose && pose.cell) { cr = start[0] + .5 + pose.y / (+$('cellCm').value); cc = start[1] + .5 + pose.x / (+$('cellCm').value); hd = pose.heading; }
+  car(cx, cc * s, cr * s, hd, s * .38);
+}
+function car(ctx, x, y, deg, r) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(deg * Math.PI / 180);
+  ctx.fillStyle = '#22c55e'; ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r * .8, r * .8); ctx.lineTo(-r * .8, r * .8); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+function cellAt(e) {
+  const b = cv.getBoundingClientRect(), s = cell();
+  const c = Math.floor((e.clientX - b.left) * (cv.width / b.width) / s), r = Math.floor((e.clientY - b.top) * (cv.height / b.height) / s);
+  return (r >= 0 && r < rows && c >= 0 && c < cols) ? [r, c] : null;
+}
+function paint(e) {
+  const p = cellAt(e); if (!p) return; const [r, c] = p;
+  if (tool === 'wall' || tool === 'erase') {
+    if ((r === start[0] && c === start[1]) || (r === goal[0] && c === goal[1])) return;
+    grid[r][c] = tool === 'wall' ? 1 : 0;
+  } else if (tool === 'start') { start = [r, c]; grid[r][c] = 0; }
+  else if (tool === 'goal') { goal = [r, c]; grid[r][c] = 0; }
+  route = []; draw();
+}
+cv.addEventListener('pointerdown', e => { painting = true; cv.setPointerCapture(e.pointerId); paint(e); });
+cv.addEventListener('pointermove', e => { if (painting && (tool === 'wall' || tool === 'erase')) paint(e); });
+['pointerup', 'pointercancel'].forEach(n => cv.addEventListener(n, () => painting = false));
+
+function showCmds(j) {
+  const ol = $('cmdList'); ol.textContent = '';
+  j.commands.forEach(c => { const li = document.createElement('li'); li.textContent = c.desc + ` (${(c.ms / 1000).toFixed(2)}s)`; ol.appendChild(li); });
+  $('eta').textContent = `· ${j.commands.length} lệnh, ~${j.est_seconds}s`;
+}
+async function planGrid(run) {
+  say('');
+  try {
+    const j = await post(run ? '/api/map/run' : '/api/map/plan', {grid, start, goal, heading: +$('heading').value,
+      safety: +$('safety').value, cell_cm: +$('cellCm').value});
+    route = j.cells; showCmds(j); draw();
+    say(run ? 'Xe đang chạy theo đường ngắn nhất...' : `Tìm được đường dài ${j.cells.length - 1} ô.`, true);
+  } catch (e) { route = []; draw(); say(e.message); }
+}
+
+// ================= DRAW =================
+const dv = $('cvDraw'), dx = dv.getContext('2d');
+let areaW = 200, areaH = 150, stroke = [], drawing = false;
+function resizeDraw() { areaW = +$('areaW').value || 200; areaH = +$('areaH').value || 150; stroke = []; drawD(); }
+function clearDraw() { stroke = []; $('cmdList').textContent = ''; drawD(); }
+function fitD() { const w = Math.min(dv.parentElement.clientWidth - 24, 760); dv.width = w; dv.height = Math.round(w * areaH / areaW); dv.style.height = dv.height + 'px'; }
+function drawD() {
+  fitD(); const k = dv.width / areaW;
+  dx.clearRect(0, 0, dv.width, dv.height);
+  dx.strokeStyle = '#1e293b'; dx.lineWidth = 1; dx.fillStyle = '#475569'; dx.font = '11px sans-serif';
+  for (let m = 0; m <= areaW; m += 50) { dx.beginPath(); dx.moveTo(m * k, 0); dx.lineTo(m * k, dv.height); dx.stroke(); dx.fillText(m, m * k + 2, 11); }
+  for (let m = 50; m <= areaH; m += 50) { dx.beginPath(); dx.moveTo(0, m * k); dx.lineTo(dv.width, m * k); dx.stroke(); dx.fillText(m, 2, m * k - 2); }
+  if (stroke.length) {
+    dx.strokeStyle = '#38bdf8'; dx.lineWidth = 4; dx.lineJoin = dx.lineCap = 'round'; dx.beginPath();
+    stroke.forEach(([x, y], i) => i ? dx.lineTo(x * k, y * k) : dx.moveTo(x * k, y * k)); dx.stroke();
+    let [x0, y0] = stroke[0], hd = +$('dHeading').value;
+    if (pose && !pose.cell) { x0 += pose.x; y0 += pose.y; hd = pose.heading; }
+    car(dx, x0 * k, y0 * k, hd, 11);
+  }
+}
+function ptD(e) { const b = dv.getBoundingClientRect(); return [(e.clientX - b.left) / b.width * areaW, (e.clientY - b.top) / b.height * areaH]; }
+dv.addEventListener('pointerdown', e => { drawing = true; stroke = [ptD(e)]; dv.setPointerCapture(e.pointerId); drawD(); });
+dv.addEventListener('pointermove', e => {
+  if (!drawing) return; const p = ptD(e), l = stroke[stroke.length - 1];
+  if (Math.hypot(p[0] - l[0], p[1] - l[1]) > 1.5) { stroke.push(p); drawD(); }
+});
+['pointerup', 'pointercancel'].forEach(n => dv.addEventListener(n, () => drawing = false));
+async function planDraw(run) {
+  say('');
+  if (stroke.length < 2) return say('Hãy vẽ một đường đi trước.');
+  const [x0, y0] = stroke[0];
+  try {
+    const j = await post(run ? '/api/path/run' : '/api/path/plan', {points_cm: stroke.map(([x, y]) => [x - x0, y - y0]), heading_deg: +$('dHeading').value});
+    showCmds(j); say(run ? 'Xe đang chạy theo đường vẽ...' : 'Đã chuyển nét vẽ thành lệnh.', true);
+  } catch (e) { say(e.message); }
+}
+
+// ================= CHUNG =================
+function stopNav() { post('/api/nav/stop').then(() => say('Đã dừng xe.', true)); }
+async function loadCal() {
+  const j = await fetch('/api/nav/config').then(r => r.json()); cal = j.cal;
+  $('calSpd').value = cal.cm_per_s; $('calTurn').value = cal.ms_per_deg; $('cellCm').value = j.cell_cm;
+}
+async function saveCal() {
+  try { const j = await post('/api/nav/calibration', {cm_per_s: +$('calSpd').value, ms_per_deg: +$('calTurn').value}); cal = j.cal; say('Đã lưu hiệu chỉnh.', true); }
+  catch (e) { say(e.message); }
+}
+async function calTest(kind) {
+  try { await post('/api/nav/calibrate_test', {kind, ms: kind === 'fwd' ? 2000 : Math.round(90 * cal.ms_per_deg)}); say('Xe đang chạy thử, hãy đo kết quả.', true); }
+  catch (e) { say(e.message); }
+}
+function calcSpd() { const v = +$('measCm').value; if (v > 0) { $('calSpd').value = (v / 2).toFixed(1); say('Tốc độ = ' + (v / 2).toFixed(1) + ' cm/s. Bấm Lưu.', true); } }
+function calcTurn() { const d = +$('measDeg').value; if (d > 0) { $('calTurn').value = (cal.ms_per_deg * 90 / d).toFixed(2); say('Bấm Lưu để áp dụng.', true); } }
+
+// theo doi vi tri xe khi dang chay
+setInterval(async () => {
+  try {
+    const d = await fetch('/api/telemetry').then(r => r.json()), n = d.nav;
+    [...$('cmdList').children].forEach((li, i) => li.className = (n.running && i === n.index) ? 'cur' : '');
+    const had = !!pose;
+    if (n.running || n.done) { pose = {...n.pose, cell: mode === 'grid'}; } else pose = null;
+    if (pose || had) mode === 'grid' ? draw() : drawD();
+    if (n.error) say('Lỗi khi chạy: ' + n.error);
+  } catch {}
+}, 700);
+window.addEventListener('resize', () => mode === 'grid' ? draw() : drawD());
+newGrid(); loadCal().then(() => draw());
+</script>
+</body>
+</html>

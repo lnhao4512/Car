@@ -277,6 +277,10 @@ def chay_wifi():
                 TOC_RE = min(1023, TOC_THANG + 100)
             elif url == "/ping":
                 than = b"pong"
+            elif url == "/status":
+                g_d, t_d, p_d = quet_3_huong()
+                than = ('{"mode":"%s","cmd":"%s","speed":%d,"g":%.0f,"t":%.0f,"p":%.0f}'
+                        % (st["mode"], st["cmd"], TOC_THANG, g_d, t_d, p_d)).encode()
             elif url == "/sensors":
                 g_d, t_d, p_d = quet_3_huong()
                 than = ("T:%.0f | G:%.0f | P:%.0f cm" % (t_d, g_d, p_d)).encode()
