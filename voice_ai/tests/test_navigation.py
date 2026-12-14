@@ -81,6 +81,23 @@ def test_plan_grid_start_next_to_wall_allowed_with_safety():
     assert plan is not None
 
 
+def test_safety_margin_is_soft_and_takes_short_narrow_route():
+    # dung ban do nguoi dung bao loi: cot trai chi rong 1 o sat tuong, duong vong ben phai dai 14 o
+    g = grid_from([".......", ".......", ".####..", ".#.....", "......."])
+    plan = nav.plan_grid(g, (4, 2), (1, 1), 0, cell_cm=20, safety=1)
+    assert len(plan["cells"]) - 1 == 6 and (2, 0) in plan["cells"]
+    assert plan["near_cells"] > 0
+
+
+def test_safety_margin_still_prefers_clearance_when_detour_is_cheap():
+    # di thang sat tuong 7 o, hay vong xuong hang duoi them 2 o: phai chon duong vong
+    g = grid_from([".........", ".#######.", ".........", "........."])
+    plan = nav.plan_grid(g, (2, 0), (2, 8), 1, cell_cm=20, safety=1)
+    assert all(r == 3 for r, c in plan["cells"][2:-2]) and plan["near_cells"] == 0
+    straight = nav.plan_grid(g, (2, 0), (2, 8), 1, cell_cm=20, safety=0)
+    assert len(straight["cells"]) - 1 == 8
+
+
 def test_plan_grid_blocked_returns_none():
     g = grid_from([".#.", ".#."])
     assert nav.plan_grid(g, (0, 0), (0, 2), 1, 10, safety=0) is None
@@ -107,6 +124,16 @@ def test_polyline_initial_heading_compensated():
     assert steps == [("turn", 90.0), ("fwd", 50.0)]
     steps = nav.polyline_to_steps([(0, 0), (50, 0)], start_heading_deg=90)
     assert steps == [("fwd", 50.0)]
+
+
+def test_left_and_right_turns_use_their_own_calibration():
+    cal = {"cm_per_s": 50, "ms_per_deg": 12, "ms_per_deg_left": 6}
+    right, left = nav.steps_to_commands([("turn", 90), ("turn", -90)], cal)
+    assert (right["val"], right["ms"]) == ("r", 1080)
+    assert (left["val"], left["ms"]) == ("l", 540)
+    # chua hieu chinh rieng chieu trai thi dung chung so voi chieu phai
+    only = nav.steps_to_commands([("turn", -90)], {"ms_per_deg": 12})
+    assert only[0]["ms"] == 1080
 
 
 def test_steps_to_commands_timing():
@@ -143,6 +170,33 @@ def test_runner_runs_all_and_tracks_pose():
     assert car.log[-1][1] == "s"
 
 
+def test_runner_records_kind_and_new_run_id():
+    r = nav.PathRunner(FakeCar().send, cal={"settle_ms": 1})
+    cmd = [{"val": "f", "ms": 10, "turn_deg": 0.0, "fwd_cm": 5.0, "desc": "a"}]
+    r.start(cmd, kind="path")
+    r.join(3)
+    first = r.status()
+    r.start(cmd, kind="grid")
+    r.join(3)
+    second = r.status()
+    assert first["kind"] == "path" and second["kind"] == "grid"
+    assert second["run_id"] == first["run_id"] + 1
+
+
+def test_runner_pose_moves_during_a_command():
+    """Vi tri phai tang dan trong luc xe dang chay lenh, khong nhay mot buoc khi het lenh."""
+    seen = []
+    r = nav.PathRunner(FakeCar().send, cal={"settle_ms": 1})
+    r.start([{"val": "f", "ms": 300, "turn_deg": 0.0, "fwd_cm": 30.0, "desc": "a"}])
+    for _ in range(20):
+        seen.append(-r.status()["pose"]["y"])
+        time.sleep(0.02)
+    r.join(3)
+    mid = [y for y in seen if 1.0 < y < 29.0]
+    assert mid, f"khong thay vi tri trung gian: {seen}"
+    assert r.status()["pose"]["y"] == pytest.approx(-30.0)
+
+
 def test_runner_stop_cancels_quickly():
     car = FakeCar()
     r = nav.PathRunner(car.send)
@@ -169,7 +223,17 @@ def test_runner_reports_send_failure():
 def test_runner_avoids_600ms_special_duration():
     car = FakeCar()
     r = nav.PathRunner(car.send, cal={"settle_ms": 1})
-    r.start([{"val": "f", "ms": 500, "turn_deg": 0.0, "fwd_cm": 1.0, "desc": "x"}])
+    r.start([{"val": "f", "ms": 600, "turn_deg": 0.0, "fwd_cm": 1.0, "desc": "x"}])
     r.join(3)
     durs = [d for k, v, d in car.log if v == "f"]
     assert durs and durs[0] != 600
+
+
+def test_runner_lets_esp32_time_each_move_exactly():
+    """Thoi han gui xuong ESP32 phai dung bang thoi gian lenh (ESP32 tu dung), lenh dung du phong gui sau."""
+    car = FakeCar()
+    r = nav.PathRunner(car.send, cal={"settle_ms": 1})
+    r.start([{"val": "r", "ms": 549, "turn_deg": 90.0, "fwd_cm": 0.0, "desc": "q"}])
+    r.join(3)
+    assert car.log[0] == ("c", "r", 549)
+    assert car.log[1] == ("c", "s", 0)

@@ -67,6 +67,18 @@ def test_map_plan_errors(client):
     assert r.status_code == 422
 
 
+def test_map_plan_narrow_gap_lowers_safety_with_warning(client):
+    # tuong doc o cot 2, chi chua khe 1 o o hang 2: vung an toan 1 o se bit kin khe nay
+    g = [[0, 0, 1, 0, 0] for _ in range(5)]
+    g[2][2] = 0
+    r = client.post("/api/map/plan", json=body(grid=g, start=[2, 0], goal=[2, 4], safety=1))
+    assert r.status_code == 200
+    j = r.json()
+    assert [2, 2] in j["cells"] and "vùng an toàn" in j["warning"]
+    r = client.post("/api/map/plan", json=body(grid=g, start=[2, 0], goal=[2, 4], safety=0))
+    assert r.status_code == 200 and r.json()["warning"] is None
+
+
 def test_map_run_sends_commands_and_finishes(client):
     r = client.post("/api/map/run", json=body())
     assert r.status_code == 200
@@ -114,6 +126,8 @@ def test_calibration_persists_and_changes_timing(client):
 def test_calibrate_test_and_telemetry_shape(client):
     assert client.post("/api/nav/calibrate_test", json={"kind": "fwd", "ms": 1000}).json()["ok"]
     assert client.post("/api/nav/calibrate_test", json={"kind": "xx"}).status_code == 400
+    assert client.post("/api/nav/calibrate_test", json={"kind": "turn_l", "ms": 540}).json()["ok"]
+    assert client.sent[-1][:3] == ("c", "l", 540)
     t = client.get("/api/telemetry").json()
     for k in ("esp32_ip", "car", "history", "events", "voice", "nav", "model"):
         assert k in t

@@ -95,7 +95,8 @@
         <div class="hint" style="margin-bottom:12px">Xe không có encoder nên đi theo thời gian. Hãy đo thực tế để đường đi chính xác.</div>
         <div class="calgrid">
           <label>Tốc độ đi (cm/s) <input id="calSpd" type="number" step="0.5" min="1"></label><span></span>
-          <label>Quay (ms/độ) <input id="calTurn" type="number" step="0.1" min="1"></label>
+          <label>Quay phải (ms/độ) <input id="calTurn" type="number" step="0.1" min="1"></label><span></span>
+          <label>Quay trái (ms/độ) <input id="calTurnL" type="number" step="0.1" min="1"></label>
           <button class="btn-sm primary" onclick="saveCal()">💾 Lưu</button>
         </div>
         <hr>
@@ -103,9 +104,12 @@
           <button class="btn-sm" onclick="calTest('fwd')">Chạy thử 2 giây</button><span></span>
           <label>Đo được (cm) <input id="measCm" type="number" min="1" placeholder="cm"></label>
           <button class="btn-sm" onclick="calcSpd()">Tính</button>
-          <button class="btn-sm" onclick="calTest('turn')">Quay thử 90°</button><span></span>
+          <button class="btn-sm" onclick="calTest('turn')">Quay thử phải 90°</button><span></span>
           <label>Quay thực (°) <input id="measDeg" type="number" min="1" placeholder="độ"></label>
-          <button class="btn-sm" onclick="calcTurn()">Tính</button>
+          <button class="btn-sm" onclick="calcTurn('r')">Tính</button>
+          <button class="btn-sm" onclick="calTest('turn_l')">Quay thử trái 90°</button><span></span>
+          <label>Quay thực (°) <input id="measDegL" type="number" min="1" placeholder="độ"></label>
+          <button class="btn-sm" onclick="calcTurn('l')">Tính</button>
         </div>
       </div>
     </div>
@@ -115,7 +119,7 @@
 <script>
 const $ = id => document.getElementById(id);
 const post = (u, b) => fetch(u, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(b || {})})
-  .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.detail || ('Lỗi ' + r.status)); return j; });
+  .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) { let d = j.detail; if (Array.isArray(d)) d = d.map(e => (e.loc || []).slice(1).join('.') + ': ' + e.msg).join('; '); throw new Error(d || ('Lỗi ' + r.status)); } return j; });
 function say(t, good) { $('msg').textContent = t; $('msg').className = 'msg ' + (good ? 'good' : t ? 'bad' : ''); }
 let mode = 'grid', cal = {cm_per_s:25, ms_per_deg:6.1};
 
@@ -133,16 +137,18 @@ const cv = $('cvGrid'), cx = cv.getContext('2d');
 function newGrid() { grid = Array.from({length: rows}, () => Array(cols).fill(0)); }
 function resizeGrid() {
   cols = Math.max(4, Math.min(40, +$('gCols').value || 16)); rows = Math.max(4, Math.min(40, +$('gRows').value || 12));
-  newGrid(); start = [rows - 1, 0]; goal = [0, cols - 1]; route = []; draw();
+  newGrid(); start = [rows - 1, 0]; goal = [0, cols - 1]; route = []; forgetRun(); draw();
 }
-function clearWalls() { newGrid(); route = []; draw(); }
+function clearWalls() { newGrid(); route = []; forgetRun(); draw(); }
 function setTool(t) { tool = t; ['Wall','Erase','Start','Goal'].forEach(n => $('t' + n).className = (t === n.toLowerCase() ? 'on' : '')); }
 function cell() { return cv.width / cols; }
 function fitCanvas() {
   const w = Math.min(cv.parentElement.clientWidth - 24, 760);
   cv.width = w; cv.height = Math.round(w * rows / cols); cv.style.height = cv.height + 'px';
 }
-let pose = null; // {x,y,heading} tu server (cm) khi dang chay
+let pose = null;      // {x,y,heading} tu server (cm) cua lan chay dang theo doi
+let followRun = -1;   // run_id dang theo doi; -1 = khong hien vi tri cu
+function forgetRun() { followRun = -1; pose = null; }
 function draw() {
   fitCanvas(); const s = cell();
   cx.clearRect(0, 0, cv.width, cv.height);
@@ -181,7 +187,7 @@ function paint(e) {
     grid[r][c] = tool === 'wall' ? 1 : 0;
   } else if (tool === 'start') { start = [r, c]; grid[r][c] = 0; }
   else if (tool === 'goal') { goal = [r, c]; grid[r][c] = 0; }
-  route = []; draw();
+  route = []; forgetRun(); draw();
 }
 cv.addEventListener('pointerdown', e => { painting = true; cv.setPointerCapture(e.pointerId); paint(e); });
 cv.addEventListener('pointermove', e => { if (painting && (tool === 'wall' || tool === 'erase')) paint(e); });
@@ -193,12 +199,13 @@ function showCmds(j) {
   $('eta').textContent = `${j.commands.length} lệnh · ~${j.est_seconds}s`; $('cmdEmpty').classList.add('hide');
 }
 async function planGrid(run) {
-  say('');
+  say(''); forgetRun();
   try {
     const j = await post(run ? '/api/map/run' : '/api/map/plan', {grid, start, goal, heading: +$('heading').value,
       safety: +$('safety').value, cell_cm: +$('cellCm').value});
     route = j.cells; showCmds(j); draw();
-    say(run ? 'Xe đang chạy theo đường ngắn nhất...' : `Tìm được đường dài ${j.cells.length - 1} ô.`, true);
+    const ok = run ? 'Xe đang chạy theo đường ngắn nhất...' : `Tìm được đường dài ${j.cells.length - 1} ô.`;
+    j.warning ? say(ok + ' ⚠️ ' + j.warning) : say(ok, true);
   } catch (e) { route = []; draw(); say(e.message); }
 }
 
@@ -223,14 +230,14 @@ function drawD() {
   }
 }
 function ptD(e) { const b = dv.getBoundingClientRect(); return [(e.clientX - b.left) / b.width * areaW, (e.clientY - b.top) / b.height * areaH]; }
-dv.addEventListener('pointerdown', e => { drawing = true; stroke = [ptD(e)]; dv.setPointerCapture(e.pointerId); drawD(); });
+dv.addEventListener('pointerdown', e => { drawing = true; forgetRun(); stroke = [ptD(e)]; dv.setPointerCapture(e.pointerId); drawD(); });
 dv.addEventListener('pointermove', e => {
   if (!drawing) return; const p = ptD(e), l = stroke[stroke.length - 1];
   if (Math.hypot(p[0] - l[0], p[1] - l[1]) > 1.5) { stroke.push(p); drawD(); }
 });
 ['pointerup', 'pointercancel'].forEach(n => dv.addEventListener(n, () => drawing = false));
 async function planDraw(run) {
-  say('');
+  say(''); forgetRun();
   if (stroke.length < 2) return say('Hãy vẽ một đường đi trước.');
   const [x0, y0] = stroke[0];
   try {
@@ -243,30 +250,38 @@ async function planDraw(run) {
 function stopNav() { post('/api/nav/stop').then(() => say('Đã dừng xe.', true)); }
 async function loadCal() {
   const j = await fetch('/api/nav/config').then(r => r.json()); cal = j.cal;
-  $('calSpd').value = cal.cm_per_s; $('calTurn').value = cal.ms_per_deg; $('cellCm').value = j.cell_cm;
+  $('calSpd').value = cal.cm_per_s; $('calTurn').value = cal.ms_per_deg; $('calTurnL').value = turnL(); $('cellCm').value = j.cell_cm;
 }
 async function saveCal() {
-  try { const j = await post('/api/nav/calibration', {cm_per_s: +$('calSpd').value, ms_per_deg: +$('calTurn').value}); cal = j.cal; say('Đã lưu hiệu chỉnh.', true); }
+  try { const j = await post('/api/nav/calibration', {cm_per_s: +$('calSpd').value, ms_per_deg: +$('calTurn').value, ms_per_deg_left: +$('calTurnL').value}); cal = j.cal; say('Đã lưu hiệu chỉnh.', true); }
   catch (e) { say(e.message); }
 }
 async function calTest(kind) {
-  try { await post('/api/nav/calibrate_test', {kind, ms: kind === 'fwd' ? 2000 : Math.round(90 * cal.ms_per_deg)}); say('Xe đang chạy thử, hãy đo kết quả.', true); }
+  try { await post('/api/nav/calibrate_test', {kind, ms: kind === 'fwd' ? 2000 : Math.round(90 * (kind === 'turn_l' ? turnL() : cal.ms_per_deg))}); say('Xe đang chạy thử, hãy đo kết quả.', true); }
   catch (e) { say(e.message); }
 }
 function calcSpd() { const v = +$('measCm').value; if (v > 0) { $('calSpd').value = (v / 2).toFixed(1); say('Tốc độ = ' + (v / 2).toFixed(1) + ' cm/s. Bấm Lưu.', true); } }
-function calcTurn() { const d = +$('measDeg').value; if (d > 0) { $('calTurn').value = (cal.ms_per_deg * 90 / d).toFixed(2); say('Bấm Lưu để áp dụng.', true); } }
+function turnL() { return cal.ms_per_deg_left || cal.ms_per_deg; }
+function calcTurn(side) {
+  const left = side === 'l', d = +$(left ? 'measDegL' : 'measDeg').value;
+  if (d > 0) { $(left ? 'calTurnL' : 'calTurn').value = ((left ? turnL() : cal.ms_per_deg) * 90 / d).toFixed(2); say('Bấm Lưu để áp dụng.', true); }
+}
 
 // theo doi vi tri xe khi dang chay
 setInterval(async () => {
   try {
     const d = await fetch('/api/telemetry').then(r => r.json()), n = d.nav;
-    [...$('cmdList').children].forEach((li, i) => li.className = (n.running && i === n.index) ? 'cur' : '');
+    const want = mode === 'grid' ? 'grid' : 'path';
+    // chi theo doi lan chay cung che do; lan chay da xong tu truoc khi mo trang thi khong ve lai
+    if (n.running && n.kind === want) followRun = n.run_id;
+    const mine = n.kind === want && n.run_id === followRun;
+    [...$('cmdList').children].forEach((li, i) => li.className = (mine && n.running && i === n.index) ? 'cur' : '');
     const had = !!pose;
-    if (n.running || n.done) { pose = {...n.pose, cell: mode === 'grid'}; } else pose = null;
+    pose = mine && (n.running || n.done) ? {...n.pose, cell: mode === 'grid'} : null;
     if (pose || had) mode === 'grid' ? draw() : drawD();
-    if (n.error) say('Lỗi khi chạy: ' + n.error);
+    if (mine && n.error) say('Lỗi khi chạy: ' + n.error);
   } catch {}
-}, 700);
+}, 300);
 window.addEventListener('resize', () => mode === 'grid' ? draw() : drawD());
 newGrid(); loadCal().then(() => draw());
 </script>

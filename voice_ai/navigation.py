@@ -16,7 +16,8 @@ DC = (0, 1, 0, -1)
 
 DEFAULT_CAL = {
     "cm_per_s": 25.0,      # van toc di thang o TOC_THANG hien tai (do bang thuoc)
-    "ms_per_deg": 6.1,     # thoi gian quay tai cho 1 do (main.py: T_QUAY=0.55s ~ 90 do)
+    "ms_per_deg": 6.1,     # thoi gian quay PHAI tai cho 1 do (main.py: T_QUAY=0.55s ~ 90 do)
+    "ms_per_deg_left": None,  # quay TRAI (None = dung nhu quay phai); 2 dong co thuong khong deu nhau
     "settle_ms": 250,      # thoi gian cho xe dung han truoc khi lenh ke tiep
 }
 
@@ -39,8 +40,31 @@ def inflate(grid, n=1):
     return out
 
 
-def astar(grid, start, goal, start_heading=0, turn_cost=0.6):
-    """Duong ngan nhat (4 huong) co phat khi re, de xe it phai quay. Tra ve list o (r, c) hoac None."""
+NEAR_COST = 1.0  # moi muc sat vat can tinh nhu di them 1 o: chi di sat khi duong vong dai hon han
+
+
+def near_penalty(grid, safety):
+    """Chi phi them cho moi o trong vung an toan: o cach vat can d o (d <= safety) bi cong NEAR_COST*(safety+1-d).
+
+    Vung an toan la "mem": o sat vat can van di duoc, chi bi phat, nen khe hep van qua duoc khi can.
+    """
+    rows, cols = len(grid), len(grid[0])
+    pen = [[0.0] * cols for _ in range(rows)]
+    prev = grid
+    for d in range(1, safety + 1):
+        layer = inflate(grid, d)
+        for r in range(rows):
+            for c in range(cols):
+                if layer[r][c] and not prev[r][c]:
+                    pen[r][c] = NEAR_COST * (safety + 1 - d)
+        prev = layer
+    return pen
+
+
+def astar(grid, start, goal, start_heading=0, turn_cost=0.6, extra_cost=None):
+    """Duong ngan nhat (4 huong) co phat khi re, de xe it phai quay. Tra ve list o (r, c) hoac None.
+
+    extra_cost[r][c]: chi phi them khi buoc vao o (vd. sat vat can)."""
     rows, cols = len(grid), len(grid[0])
     for name, (r, c) in (("start", start), ("goal", goal)):
         if not (0 <= r < rows and 0 <= c < cols):
@@ -72,7 +96,7 @@ def astar(grid, start, goal, start_heading=0, turn_cost=0.6):
             nr, nc = r + DR[nh], c + DC[nh]
             if not (0 <= nr < rows and 0 <= nc < cols) or grid[nr][nc]:
                 continue
-            ng = g + 1.0 + turn_cost * turn
+            ng = g + 1.0 + turn_cost * turn + (extra_cost[nr][nc] if extra_cost else 0.0)
             ns = (nr, nc, nh)
             if ng < best.get(ns, math.inf):
                 best[ns] = ng
@@ -152,7 +176,8 @@ def steps_to_commands(steps, cal=None):
     cmds = []
     for kind, v in steps:
         if kind == "turn":
-            ms = int(round(abs(v) * cal["ms_per_deg"]))
+            per = cal["ms_per_deg"] if v > 0 else (cal.get("ms_per_deg_left") or cal["ms_per_deg"])
+            ms = int(round(abs(v) * per))
             if ms >= 1:
                 cmds.append({"val": "r" if v > 0 else "l", "ms": ms, "turn_deg": v, "fwd_cm": 0.0,
                              "desc": f"Quay {'phải' if v > 0 else 'trái'} {abs(v):.0f}°"})
@@ -172,24 +197,28 @@ def plan_grid(grid, start, goal, start_heading, cell_cm, cal=None, safety=1, tur
             raise ValueError(f"{name} nam ngoai ban do")
         if grid[r][c]:
             raise ValueError(f"{name} dang nam tren vat can")
-    safe = inflate(grid, safety)
+    pen = near_penalty(grid, safety)
     for r, c in (start, goal):
-        safe[r][c] = 0  # diem dau/cuoi luon hop le du sat vat can
-    cells = astar(safe, start, goal, start_heading, turn_cost)
+        pen[r][c] = 0.0  # diem dau/cuoi khong bi phat du sat vat can
+    cells = astar(grid, start, goal, start_heading, turn_cost, extra_cost=pen)
     if cells is None:
         return None
     steps = cells_to_steps(cells, start_heading)
-    return {"cells": cells, "steps": steps, "commands": steps_to_commands(grid_steps_to_cm(steps, cell_cm), cal)}
+    near = sum(1 for r, c in cells if pen[r][c] > 0)
+    return {"cells": cells, "steps": steps, "near_cells": near,
+            "commands": steps_to_commands(grid_steps_to_cm(steps, cell_cm), cal)}
 
 
 def estimate_total_s(commands, cal=None):
     cal = {**DEFAULT_CAL, **(cal or {})}
-    return sum(c["ms"] + cal["settle_ms"] for c in commands) / 1000.0
+    return sum(c["ms"] + PathRunner.STOP_MARGIN_MS + cal["settle_ms"] for c in commands) / 1000.0
 
 
 # ---------------------------------------------------------------- bo chay lenh
 class PathRunner:
     """Chay tuan tu danh sach lenh tren 1 luong rieng; stop() huy ngay lap tuc va gui lenh dung."""
+
+    STOP_MARGIN_MS = 150  # cho them truoc khi gui lenh dung du phong (ESP32 da tu dung dung gio)
 
     def __init__(self, send, cal=None, sleep=time.sleep):
         self._send = send            # send(kind, val, duration_ms) -> (ok, msg)
@@ -203,19 +232,22 @@ class PathRunner:
     @staticmethod
     def _idle_state():
         return {"running": False, "index": 0, "total": 0, "desc": "", "error": None,
-                "pose": {"x": 0.0, "y": 0.0, "heading": 0.0}, "done": False}
+                "pose": {"x": 0.0, "y": 0.0, "heading": 0.0}, "done": False, "kind": None, "run_id": 0}
 
     def status(self):
         with self._lock:
             return {**self.state, "pose": dict(self.state["pose"])}
 
-    def start(self, commands, start_pose=None):
+    def start(self, commands, start_pose=None, kind=None):
+        """kind: "grid" (ban do luoi) hoac "path" (duong ve tay) de giao dien biet ve vi tri xe o dau."""
         if self._thread and self._thread.is_alive():
             raise RuntimeError("Xe dang chay mot lo trinh khac")
         self._stop.clear()
         pose = dict(start_pose or {"x": 0.0, "y": 0.0, "heading": 0.0})
         with self._lock:
-            self.state = {**self._idle_state(), "running": True, "total": len(commands), "pose": pose}
+            run_id = self.state.get("run_id", 0) + 1
+            self.state = {**self._idle_state(), "running": True, "total": len(commands), "pose": pose,
+                          "kind": kind, "run_id": run_id}
         self._thread = threading.Thread(target=self._run, args=(commands,), daemon=True)
         self._thread.start()
 
@@ -227,10 +259,14 @@ class PathRunner:
         if self._thread:
             self._thread.join(timeout)
 
-    def _wait(self, ms):
-        end = time.monotonic() + ms / 1000.0
+    def _wait(self, ms, on_progress=None):
+        """Cho ms; on_progress(ti_le 0..1) duoc goi lien tuc de cap nhat vi tri xe dang di chuyen."""
+        total = ms / 1000.0
+        end = time.monotonic() + total
         while not self._stop.is_set():
             left = end - time.monotonic()
+            if on_progress and total > 0:
+                on_progress(min(1.0, max(0.0, 1.0 - left / total)))
             if left <= 0:
                 return True
             self._sleep(min(0.05, left))
@@ -244,18 +280,22 @@ class PathRunner:
                     break
                 with self._lock:
                     self.state.update(index=i, desc=cmd["desc"])
-                # main.py bo qua kiem tra vat can phia truoc khi han == 600 ms: tranh dung gia tri nay
-                dur = cmd["ms"] + 100
-                if dur == 600:
-                    dur = 601
+                # ESP32 tu dem dung cmd["ms"] roi tu dung (giong luc hieu chinh), khong phu thuoc do tre Wi-Fi.
+                # main.py bo qua kiem tra vat can phia truoc khi han == 600 ms: tranh dung gia tri nay.
+                dur = 601 if cmd["ms"] == 600 else cmd["ms"]
                 ok, msg = self._send("c", cmd["val"], dur)
                 if not ok:
                     err = msg
                     break
-                if not self._wait(cmd["ms"]):
+                with self._lock:
+                    base = dict(self.state["pose"])
+                if not self._wait(cmd["ms"], lambda f, b=base, c=cmd: self._set_pose(b, c, f)):
+                    break
+                # lenh dung du phong gui SAU khi ESP32 da tu dung, de khong cat ngan cu quay/tien
+                if not self._wait(self.STOP_MARGIN_MS):
                     break
                 self._send("c", "s", 0)
-                self._advance_pose(cmd)
+                self._set_pose(base, cmd, 1.0)
                 if not self._wait(self.cal["settle_ms"]):
                     break
             else:
@@ -268,12 +308,15 @@ class PathRunner:
                 self.state["running"] = False
                 self.state["error"] = err
 
-    def _advance_pose(self, cmd):
+    def _set_pose(self, base, cmd, frac):
+        """Vi tri uoc tinh sau khi chay duoc ti le frac (0..1) cua lenh, tinh tu vi tri truoc lenh."""
+        heading = base["heading"]
+        if cmd["turn_deg"]:
+            heading = (heading + cmd["turn_deg"] * frac) % 360
+        x, y = base["x"], base["y"]
+        if cmd["fwd_cm"]:
+            a = math.radians(heading)
+            x += cmd["fwd_cm"] * frac * math.sin(a)
+            y -= cmd["fwd_cm"] * frac * math.cos(a)
         with self._lock:
-            p = self.state["pose"]
-            if cmd["turn_deg"]:
-                p["heading"] = (p["heading"] + cmd["turn_deg"]) % 360
-            if cmd["fwd_cm"]:
-                a = math.radians(p["heading"])
-                p["x"] += cmd["fwd_cm"] * math.sin(a)
-                p["y"] -= cmd["fwd_cm"] * math.cos(a)
+            self.state["pose"] = {"x": x, "y": y, "heading": heading}

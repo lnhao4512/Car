@@ -374,12 +374,13 @@ class PathReq(BaseModel):
 
 class CalReq(BaseModel):
     cm_per_s: float | None = Field(None, gt=1, le=200)
-    ms_per_deg: float | None = Field(None, gt=0.5, le=50)
+    ms_per_deg: float | None = Field(None, gt=0.5, le=50)          # quay phai
+    ms_per_deg_left: float | None = Field(None, gt=0.5, le=50)     # quay trai
     settle_ms: int | None = Field(None, ge=0, le=2000)
 
 
 class CalTestReq(BaseModel):
-    kind: str                        # "fwd" | "turn"
+    kind: str                        # "fwd" | "turn" (phai) | "turn_l" (trai)
     ms: int = Field(1000, ge=100, le=6000)
 
 
@@ -399,21 +400,24 @@ def _build_map_plan(req: MapReq):
                              state.cal, safety=req.safety)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    if plan is None:
-        raise HTTPException(422, "Khong co duong di tu diem xuat phat toi dich (bi vat can chan hoac qua hep)")
-    return plan
+    if plan is not None:
+        if plan["near_cells"]:
+            plan["warning"] = (f"Có {plan['near_cells']} ô đi sát vật cản (trong vùng an toàn {req.safety} ô) "
+                               "vì không có đường vòng nào ngắn hơn.")
+        return plan
+    raise HTTPException(422, "Không có đường đi từ điểm xuất phát tới đích: vật cản đã chắn kín.")
 
 
 def _plan_response(plan):
     cmds = plan["commands"]
     return {"ok": True, "cells": plan["cells"], "commands": _public_cmds(cmds),
-            "est_seconds": round(nav.estimate_total_s(cmds, state.cal), 1)}
+            "est_seconds": round(nav.estimate_total_s(cmds, state.cal), 1), "warning": plan.get("warning")}
 
 
-def _start_runner(cmds, pose):
+def _start_runner(cmds, pose, kind):
     runner.cal = state.cal
     try:
-        runner.start(cmds, pose)
+        runner.start(cmds, pose, kind)
     except RuntimeError as e:
         raise HTTPException(409, str(e))
 
@@ -565,9 +569,9 @@ def api_calibrate_test(req: CalTestReq):
     """Chay thu 1 lenh de nguoi dung do quang duong / goc quay that, roi nhap lai de tinh he so."""
     if runner.status()["running"]:
         raise HTTPException(409, "Xe dang chay lo trinh")
-    val = {"fwd": "f", "turn": "r"}.get(req.kind)
+    val = {"fwd": "f", "turn": "r", "turn_l": "l"}.get(req.kind)
     if not val:
-        raise HTTPException(400, "kind phai la fwd hoac turn")
+        raise HTTPException(400, "kind phai la fwd, turn hoac turn_l")
     ok, msg = send_to_esp32("c", val, req.ms + 1 if req.ms == 600 else req.ms, source="calib")
     return {"ok": ok, "detail": msg}
 
@@ -580,7 +584,7 @@ def api_map_plan(req: MapReq):
 @app.post("/api/map/run")
 def api_map_run(req: MapReq):
     plan = _build_map_plan(req)
-    _start_runner(plan["commands"], {"x": 0.0, "y": 0.0, "heading": req.heading * 90.0})
+    _start_runner(plan["commands"], {"x": 0.0, "y": 0.0, "heading": req.heading * 90.0}, "grid")
     return _plan_response(plan)
 
 
@@ -603,7 +607,7 @@ def api_path_plan(req: PathReq):
 @app.post("/api/path/run")
 def api_path_run(req: PathReq):
     cmds = _build_path_plan(req)
-    _start_runner(cmds, {"x": 0.0, "y": 0.0, "heading": req.heading_deg})
+    _start_runner(cmds, {"x": 0.0, "y": 0.0, "heading": req.heading_deg}, "path")
     return {"ok": True, "commands": _public_cmds(cmds), "est_seconds": round(nav.estimate_total_s(cmds, state.cal), 1)}
 
 
