@@ -5,7 +5,9 @@ import json
 import os
 import socket
 import sys
+import threading
 import time
+from collections import deque
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -20,9 +22,12 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+import asr_whisper
+import navigation as nav
 from features import extract_features, load_wav_16k, save_wav_16k
 from nlp_voice import parse_vietnamese_command
 from train_voice import COMMANDS, train_from_dataset
@@ -91,22 +96,37 @@ def ensure_ssl_cert(lan_ip: str):
     CERT_PATH.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
 
 
-def _load_car_ip() -> str:
+def _load_config() -> dict:
     if CONFIG_PATH.exists():
         try:
-            return json.loads(CONFIG_PATH.read_text(encoding="utf-8")).get("esp32_ip", "192.168.1.50")
+            return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
         except Exception:
             pass
-    return "192.168.1.50"
+    return {}
+
+
+def _save_config(**updates):
+    cfg = _load_config()
+    cfg.update(updates)
+    CONFIG_PATH.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 class State:
-    esp32_ip: str = _load_car_ip()
+    _cfg = _load_config()
+    esp32_ip: str = _cfg.get("esp32_ip", "192.168.1.50")
+    cal: dict = {**nav.DEFAULT_CAL, **_cfg.get("cal", {})}
+    cell_cm: float = float(_cfg.get("cell_cm", 20))
     model_bundle = None
     report = None
+    last_voice: dict = None
+    telemetry: dict = {"online": False}
+    history = deque(maxlen=120)      # (ts, g, t, p) cho do thi dashboard
+    events = deque(maxlen=60)        # nhat ky lenh gui xe
+    lock = threading.Lock()
 
 
 state = State()
+runner = nav.PathRunner(lambda k, v, d: send_to_esp32(k, v, d, source="path"), cal=state.cal)
 if MODEL_PATH.exists():
     state.model_bundle = joblib.load(MODEL_PATH)
 if REPORT_PATH.exists():
@@ -115,7 +135,7 @@ if REPORT_PATH.exists():
 app = FastAPI(title="Xe Do Line - Voice AI Server")
 
 
-def send_to_esp32(kind: str, val: str, duration_ms: int = 600):
+def send_to_esp32(kind: str, val: str, duration_ms: int = 600, source: str = "manual"):
     ip = state.esp32_ip.strip()
     if not ip:
         return False, "Chua nhap IP cua ESP32"
@@ -129,9 +149,28 @@ def send_to_esp32(kind: str, val: str, duration_ms: int = 600):
         return False, "Lenh khong hop le"
     try:
         r = requests.get(url, timeout=1.2)
-        return r.status_code == 200, f"HTTP {r.status_code}"
+        ok, msg = r.status_code == 200, f"HTTP {r.status_code}"
     except Exception as e:
-        return False, f"Khong ket noi duoc ESP32 ({ip}): {e}"
+        ok, msg = False, f"Khong ket noi duoc ESP32 ({ip}): {e}"
+    state.events.appendleft({"ts": time.time(), "kind": kind, "val": val, "ms": duration_ms,
+                             "source": source, "ok": ok})
+    return ok, msg
+
+
+def _poll_telemetry():
+    """Luong nen: hoi /status cua ESP32 moi ~1 giay de dashboard hien thi so lieu."""
+    while True:
+        ip = state.esp32_ip.strip()
+        if ip:
+            try:
+                d = requests.get(f"http://{ip}/status", timeout=1.5).json()
+                d["online"] = True
+                d["ts"] = time.time()
+                state.telemetry = d
+                state.history.append((d["ts"], d.get("g"), d.get("t"), d.get("p")))
+            except Exception:
+                state.telemetry = {"online": False, "ts": time.time()}
+        time.sleep(1.0)
 
 
 def _dataset_counts():
@@ -178,7 +217,7 @@ def api_status():
 def api_set_car(req: CarIpReq):
     ip = req.esp32_ip.strip()
     state.esp32_ip = ip
-    CONFIG_PATH.write_text(json.dumps({"esp32_ip": ip}), encoding="utf-8")
+    _save_config(esp32_ip=ip)
     try:
         r = requests.get(f"http://{ip}/ping", timeout=1.5)
         return {"ok": r.status_code == 200, "esp32_ip": ip, "reply": r.text}
@@ -241,6 +280,7 @@ async def api_predict_audio(
         reverse=True,
     )[:3]
 
+    state.last_voice = {"ts": time.time(), "source": "ai", "label": label, "confidence": round(conf, 3), "top3": top3}
     if label == "noise":
         return {"ok": True, "label": "noise", "confidence": round(conf, 3), "executed": False, "desc": "Nhiễu nền (bỏ qua)", "top3": top3}
     if conf < threshold:
@@ -261,11 +301,38 @@ async def api_predict_audio(
     }
 
 
+def _run_text_command(text: str, continuous: bool, source: str):
+    parsed = parse_vietnamese_command(text)
+    state.last_voice = {"ts": time.time(), "source": source, "text": text,
+                        "label": parsed["desc"] if parsed else "(không hiểu)"}
+    if not parsed:
+        return {"ok": False, "text": text, "error": f"Không hiểu lệnh: '{text}'"}
+    dur = parsed["duration_ms"]
+    if parsed["kind"] == "c" and parsed["val"] in ("f", "b") and continuous:
+        dur = 0
+    ok, msg = send_to_esp32(parsed["kind"], parsed["val"], dur, source=source)
+    return {"ok": ok, "text": text, "parsed": parsed, "car_msg": msg}
+
+
+@app.post("/api/transcribe_audio")
+async def api_transcribe_audio(file: UploadFile = File(...), continuous: bool = Form(False)):
+    """Ghi am -> Whisper (model co san) -> phan tich cau tieng Viet -> gui xe."""
+    raw = await file.read()
+    samples = load_wav_16k(raw)
+    try:
+        text = await run_in_threadpool(asr_whisper.transcribe, samples)
+    except RuntimeError as e:
+        return {"ok": False, "error": str(e)}
+    return _run_text_command(text, continuous, "whisper")
+
+
 @app.post("/api/voice_text")
 def api_voice_text(req: VoiceTextReq):
     parsed = parse_vietnamese_command(req.text)
     if not parsed:
+        state.last_voice = {"ts": time.time(), "source": "speech", "text": req.text, "label": "(không hiểu)"}
         return {"ok": False, "error": f"Không hiểu lệnh: '{req.text}'"}
+    state.last_voice = {"ts": time.time(), "source": "speech", "text": req.text, "label": parsed["desc"]}
     dur = parsed["duration_ms"]
     if parsed["kind"] == "c" and parsed["val"] in ("f", "b") and req.continuous:
         dur = 0
@@ -273,12 +340,168 @@ def api_voice_text(req: VoiceTextReq):
     return {"ok": ok, "parsed": parsed, "car_msg": msg}
 
 
+class MapReq(BaseModel):
+    grid: list[list[int]] = Field(..., description="0 = trong, 1 = vat can")
+    start: list[int]
+    goal: list[int]
+    heading: int = 0                 # 0=Bac(len) 1=Dong 2=Nam 3=Tay
+    safety: int = Field(1, ge=0, le=3)
+    cell_cm: float = Field(20, gt=1, le=200)
+
+
+class PathReq(BaseModel):
+    points_cm: list[list[float]]     # (x, y) cm, y huong xuong nhu canvas
+    heading_deg: float = 0
+
+
+class CalReq(BaseModel):
+    cm_per_s: float | None = Field(None, gt=1, le=200)
+    ms_per_deg: float | None = Field(None, gt=0.5, le=50)
+    settle_ms: int | None = Field(None, ge=0, le=2000)
+
+
+class CalTestReq(BaseModel):
+    kind: str                        # "fwd" | "turn"
+    ms: int = Field(1000, ge=100, le=6000)
+
+
+def _public_cmds(cmds):
+    return [{k: c[k] for k in ("val", "ms", "desc")} for c in cmds]
+
+
+def _build_map_plan(req: MapReq):
+    rows = len(req.grid)
+    if not (1 <= rows <= 60) or not all(len(r) == len(req.grid[0]) for r in req.grid) or not (1 <= len(req.grid[0]) <= 60):
+        raise HTTPException(400, "Ban do phai la luoi chu nhat, toi da 60x60")
+    if len(req.start) != 2 or len(req.goal) != 2:
+        raise HTTPException(400, "start/goal phai la [hang, cot]")
+    grid = [[1 if v else 0 for v in r] for r in req.grid]
+    try:
+        plan = nav.plan_grid(grid, tuple(req.start), tuple(req.goal), req.heading, req.cell_cm,
+                             state.cal, safety=req.safety)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if plan is None:
+        raise HTTPException(422, "Khong co duong di tu diem xuat phat toi dich (bi vat can chan hoac qua hep)")
+    return plan
+
+
+def _plan_response(plan):
+    cmds = plan["commands"]
+    return {"ok": True, "cells": plan["cells"], "commands": _public_cmds(cmds),
+            "est_seconds": round(nav.estimate_total_s(cmds, state.cal), 1)}
+
+
+def _start_runner(cmds, pose):
+    runner.cal = state.cal
+    try:
+        runner.start(cmds, pose)
+    except RuntimeError as e:
+        raise HTTPException(409, str(e))
+
+
+@app.get("/dashboard")
+def dashboard_page():
+    return HTMLResponse((BASE_DIR / "static" / "dashboard.html").read_text(encoding="utf-8"))
+
+
+@app.get("/map")
+def map_page():
+    return HTMLResponse((BASE_DIR / "static" / "map.html").read_text(encoding="utf-8"))
+
+
+@app.get("/api/telemetry")
+def api_telemetry():
+    rep = state.report or {}
+    best = rep.get("best_model")
+    return {
+        "esp32_ip": state.esp32_ip,
+        "car": state.telemetry,
+        "history": [list(h) for h in state.history],
+        "events": list(state.events)[:25],
+        "voice": state.last_voice,
+        "nav": runner.status(),
+        "model": {"loaded": state.model_bundle is not None, "name": best,
+                  "accuracy": (rep.get("models", {}).get(best, {}) or {}).get("accuracy") if best else None,
+                  "counts": _dataset_counts()},
+        "server_ts": time.time(),
+    }
+
+
+@app.get("/api/nav/config")
+def api_nav_config():
+    return {"cal": state.cal, "cell_cm": state.cell_cm}
+
+
+@app.post("/api/nav/calibration")
+def api_calibration(req: CalReq):
+    upd = {k: v for k, v in req.model_dump().items() if v is not None}
+    state.cal = {**state.cal, **upd}
+    _save_config(cal=state.cal)
+    return {"ok": True, "cal": state.cal}
+
+
+@app.post("/api/nav/calibrate_test")
+def api_calibrate_test(req: CalTestReq):
+    """Chay thu 1 lenh de nguoi dung do quang duong / goc quay that, roi nhap lai de tinh he so."""
+    if runner.status()["running"]:
+        raise HTTPException(409, "Xe dang chay lo trinh")
+    val = {"fwd": "f", "turn": "r"}.get(req.kind)
+    if not val:
+        raise HTTPException(400, "kind phai la fwd hoac turn")
+    ok, msg = send_to_esp32("c", val, req.ms + 1 if req.ms == 600 else req.ms, source="calib")
+    return {"ok": ok, "detail": msg}
+
+
+@app.post("/api/map/plan")
+def api_map_plan(req: MapReq):
+    return _plan_response(_build_map_plan(req))
+
+
+@app.post("/api/map/run")
+def api_map_run(req: MapReq):
+    plan = _build_map_plan(req)
+    _start_runner(plan["commands"], {"x": 0.0, "y": 0.0, "heading": req.heading * 90.0})
+    return _plan_response(plan)
+
+
+def _build_path_plan(req: PathReq):
+    if not (2 <= len(req.points_cm) <= 5000) or any(len(p) != 2 for p in req.points_cm):
+        raise HTTPException(400, "Can it nhat 2 diem (x, y)")
+    steps = nav.polyline_to_steps([tuple(p) for p in req.points_cm], req.heading_deg)
+    cmds = nav.steps_to_commands(steps, state.cal)
+    if not cmds:
+        raise HTTPException(422, "Duong ve qua ngan")
+    return cmds
+
+
+@app.post("/api/path/plan")
+def api_path_plan(req: PathReq):
+    cmds = _build_path_plan(req)
+    return {"ok": True, "commands": _public_cmds(cmds), "est_seconds": round(nav.estimate_total_s(cmds, state.cal), 1)}
+
+
+@app.post("/api/path/run")
+def api_path_run(req: PathReq):
+    cmds = _build_path_plan(req)
+    _start_runner(cmds, {"x": 0.0, "y": 0.0, "heading": req.heading_deg})
+    return {"ok": True, "commands": _public_cmds(cmds), "est_seconds": round(nav.estimate_total_s(cmds, state.cal), 1)}
+
+
+@app.post("/api/nav/stop")
+def api_nav_stop():
+    runner.stop()
+    return {"ok": True}
+
+
 if __name__ == "__main__":
     lan_ip = get_lan_ip()
     ensure_ssl_cert(lan_ip)
     port = int(os.getenv("VOICE_PORT", "8443"))
+    threading.Thread(target=_poll_telemetry, daemon=True).start()
     print("=" * 60)
     print(f"MO TREN DIEN THOAI: https://{lan_ip}:{port}")
+    print(f"Dashboard: https://{lan_ip}:{port}/dashboard   |   Ban do: https://{lan_ip}:{port}/map")
     print("(Neu trinh duyet bao ket noi khong rieng tu -> bam Nang cao / Tiep tuc)")
     print("=" * 60)
     uvicorn.run(app, host="0.0.0.0", port=port, ssl_keyfile=str(KEY_PATH), ssl_certfile=str(CERT_PATH))

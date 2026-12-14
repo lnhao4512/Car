@@ -1,0 +1,11 @@
+fastapi
+uvicorn
+python-multipart
+requests
+cryptography
+joblib
+numpy
+scipy
+scikit-learn
+# Tuy chon: nhan dien cau noi bang model Whisper co san (offline)
+# faster-whisper

@@ -8,7 +8,13 @@ xe_do_line/voice_ai/
 ├── train_voice.py    # Huấn luyện & so sánh Baseline, RandomForest, SVM, MLP
 ├── nlp_voice.py      # Phân tích câu tiếng Việt tự nhiên (Web Speech API)
 ├── voice_server.py   # Máy chủ HTTPS FastAPI phục vụ web điện thoại & gửi lệnh ESP32
-└── static/index.html # Giao diện điện thoại: Điều khiển AI + Thu âm & Train
+├── navigation.py     # A* tìm đường ngắn nhất, đổi nét vẽ → lệnh, bộ chạy lộ trình
+├── asr_whisper.py    # (Tùy chọn) nhận diện cả câu bằng Whisper có sẵn, offline
+├── tests/            # pytest: python -m pytest voice_ai/tests
+└── static/
+    ├── index.html      # Điện thoại: Điều khiển AI + Thu âm & Train
+    ├── dashboard.html  # /dashboard: siêu âm, trạng thái, biểu đồ, nhật ký lệnh
+    └── map.html        # /map: tìm đường ngắn nhất trên lưới + vẽ đường đi
 ```
 
 ## 2. Cách chạy từ đầu đến cuối
@@ -28,3 +34,24 @@ xe_do_line/voice_ai/
 5. **Điều khiển xe bằng giọng nói** (Tab **Điều khiển Giọng nói**):
    - Nhấn giữ **`🎙️ NHẤN GIỮ ĐỂ NÓI (AI Tự Train)`** rồi nói từ khóa → AI nhận diện và gửi lệnh xuống xe.
    - Hoặc bấm **`🗣️ Nói câu dài (Web Speech)`** để nói cả câu như *"tiến 3 giây"*, *"quay trái"*, *"tránh vật cản"*.
+
+## 3. Dashboard, bản đồ và tự lái
+
+**Nạp lại `main.py` lên ESP32** (đã thêm endpoint `/status`), rồi chạy server như trên. Server in thêm 2 link:
+
+- `/dashboard`: khoảng cách 3 siêu âm theo thời gian thực, chế độ/lệnh/tốc độ, tiến độ lộ trình, kết quả nhận diện giọng nói, nhật ký lệnh; có nút Dừng, Tự tránh, Lái tay, chỉnh tốc độ.
+- `/map`:
+  - **Tìm đường ngắn nhất**: vẽ vật cản trên lưới, đặt điểm xuất phát (chọn hướng xe) và đích → *Tìm đường* xem trước → *Chạy*. Thuật toán A* có phạt khi rẽ (ít quay hơn) và vùng an toàn quanh vật cản (0–2 ô).
+  - **Vẽ đường đi**: vẽ một nét liền, điểm đặt bút đầu là chỗ xuất phát; nét vẽ được làm gọn thành các đoạn thẳng + góc quay rồi xe chạy theo.
+
+### Hiệu chỉnh (rất quan trọng)
+Xe **không có encoder/la bàn**, nên mọi lộ trình chạy theo *thời gian* (vòng hở). Trong khung *Hiệu chỉnh xe*:
+1. Bấm *Chạy thử 2 giây*, đo quãng đường thực, nhập vào *Đo được* → *Tính* → *Lưu*.
+2. Bấm *Quay thử 90°*, nhập góc thực xe quay được → *Tính* → *Lưu*.
+
+Sai số sẽ tích lũy trên lộ trình dài (trượt bánh, pin yếu, đổi tốc độ), nên hiệu chỉnh lại khi thay pin hoặc đổi mặt sàn. Siêu âm phía trước vẫn dừng xe khi có vật cản dưới 22 cm. Muốn đi chính xác hơn cần thêm encoder bánh xe hoặc cảm biến góc (MPU6050).
+
+### Nhận diện giọng nói
+- Nút **Nhấn giữ để nói (AI tự train)**: model của bạn, nhận từ khóa Tiến/Lùi/Trái/Phải/Dừng/Né.
+- Nút **Whisper**: model nhận diện tiếng nói có sẵn, hiểu cả câu như "quay trái 2 giây". Cài thêm `pip install faster-whisper` (lần đầu tự tải model, cần Internet; đặt `WHISPER_MODEL=base` nếu máy yếu).
+- Mẹo cho model tự train: thu thêm mẫu **Nhiễu nền** (hiện chỉ có 3 mẫu) và thu ở nhiều giọng/khoảng cách.

@@ -1,0 +1,151 @@
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient  # noqa: E402
+
+import voice_server as vs  # noqa: E402
+
+
+@pytest.fixture()
+def client(monkeypatch, tmp_path):
+    sent = []
+
+    def fake_send(kind, val, duration_ms=600, source="manual"):
+        sent.append((kind, val, duration_ms, source))
+        return True, "HTTP 200"
+
+    monkeypatch.setattr(vs, "send_to_esp32", fake_send)
+    monkeypatch.setattr(vs, "CONFIG_PATH", tmp_path / "cfg.json")
+    vs.runner._send = lambda k, v, d: fake_send(k, v, d, source="path")
+    vs.state.cal = {**vs.nav.DEFAULT_CAL, "settle_ms": 1, "cm_per_s": 100.0, "ms_per_deg": 1.0}
+    c = TestClient(vs.app)
+    c.sent = sent
+    yield c
+    vs.runner.stop()
+    vs.runner.join(2)
+
+
+GRID = [[0] * 6 for _ in range(4)]
+
+
+def body(**kw):
+    b = {"grid": GRID, "start": [3, 0], "goal": [3, 5], "heading": 1, "safety": 0, "cell_cm": 10}
+    b.update(kw)
+    return b
+
+
+def test_pages_served(client):
+    for url in ("/dashboard", "/map", "/"):
+        r = client.get(url)
+        assert r.status_code == 200 and "<html" in r.text
+
+
+def test_map_plan_straight(client):
+    r = client.post("/api/map/plan", json=body())
+    assert r.status_code == 200
+    j = r.json()
+    assert [c["val"] for c in j["commands"]] == ["f"]
+    assert j["commands"][0]["ms"] == 500            # 50 cm @ 100 cm/s
+    assert j["cells"][0] == [3, 0] and j["cells"][-1] == [3, 5]
+    assert client.sent == []                          # chi xem truoc, khong chay xe
+
+
+def test_map_plan_errors(client):
+    g = [[0, 1, 0]] * 3
+    r = client.post("/api/map/plan", json=body(grid=g, start=[0, 0], goal=[0, 2]))
+    assert r.status_code == 422
+    r = client.post("/api/map/plan", json=body(goal=[9, 9]))
+    assert r.status_code == 400
+    r = client.post("/api/map/plan", json=body(grid=[[0, 0], [0]]))
+    assert r.status_code == 400
+    r = client.post("/api/map/plan", json=body(heading=1, cell_cm=0))
+    assert r.status_code == 422
+
+
+def test_map_run_sends_commands_and_finishes(client):
+    r = client.post("/api/map/run", json=body())
+    assert r.status_code == 200
+    vs.runner.join(5)
+    st = client.get("/api/telemetry").json()["nav"]
+    assert st["done"] and not st["running"]
+    fwd = [s for s in client.sent if s[1] == "f"]
+    assert fwd and fwd[0][3] == "path"
+    assert client.sent[-1][:2] == ("c", "s")
+
+
+def test_second_run_while_running_conflicts(client):
+    big = [[0] * 40 for _ in range(2)]
+    r = client.post("/api/map/run", json=body(grid=big, start=[1, 0], goal=[1, 39], cell_cm=100))
+    assert r.status_code == 200
+    r2 = client.post("/api/map/run", json=body())
+    assert r2.status_code == 409
+    client.post("/api/nav/stop")
+    vs.runner.join(3)
+    assert not client.get("/api/telemetry").json()["nav"]["running"]
+
+
+def test_path_plan_and_run(client):
+    pts = [[0, 0], [0, -50], [0, -100], [60, -100]]
+    r = client.post("/api/path/plan", json={"points_cm": pts, "heading_deg": 0})
+    assert r.status_code == 200
+    assert [c["val"] for c in r.json()["commands"]] == ["f", "r", "f"]
+    assert client.post("/api/path/run", json={"points_cm": pts}).status_code == 200
+    vs.runner.join(5)
+    assert client.get("/api/telemetry").json()["nav"]["done"]
+    assert client.post("/api/path/plan", json={"points_cm": [[0, 0]]}).status_code == 400
+    assert client.post("/api/path/plan", json={"points_cm": [[0, 0], [1, 0]]}).status_code == 422
+
+
+def test_calibration_persists_and_changes_timing(client):
+    r = client.post("/api/nav/calibration", json={"cm_per_s": 50})
+    assert r.json()["cal"]["cm_per_s"] == 50
+    assert client.get("/api/nav/config").json()["cal"]["cm_per_s"] == 50
+    assert vs._load_config()["cal"]["cm_per_s"] == 50
+    j = client.post("/api/map/plan", json=body()).json()
+    assert j["commands"][0]["ms"] == 1000
+    assert client.post("/api/nav/calibration", json={"cm_per_s": -3}).status_code == 422
+
+
+def test_calibrate_test_and_telemetry_shape(client):
+    assert client.post("/api/nav/calibrate_test", json={"kind": "fwd", "ms": 1000}).json()["ok"]
+    assert client.post("/api/nav/calibrate_test", json={"kind": "xx"}).status_code == 400
+    t = client.get("/api/telemetry").json()
+    for k in ("esp32_ip", "car", "history", "events", "voice", "nav", "model"):
+        assert k in t
+
+
+def test_transcribe_audio_with_fake_asr(client, monkeypatch):
+    import numpy as np
+    from features import save_wav_16k
+    wav = Path(__file__).parent / "t.wav"
+    save_wav_16k(wav, np.zeros(16000, dtype="float32"))
+    monkeypatch.setattr(vs.asr_whisper, "transcribe", lambda s: "quay trái 2 giây")
+    try:
+        r = client.post("/api/transcribe_audio", files={"file": ("a.wav", wav.read_bytes(), "audio/wav")})
+    finally:
+        wav.unlink()
+    j = r.json()
+    assert j["ok"] and j["parsed"]["val"] == "l" and j["parsed"]["duration_ms"] == 2000
+    assert ("c", "l", 2000, "whisper") in client.sent
+    assert client.get("/api/telemetry").json()["voice"]["text"] == "quay trái 2 giây"
+
+
+def test_transcribe_missing_dependency_is_reported(client, monkeypatch):
+    import numpy as np
+    from features import save_wav_16k
+    wav = Path(__file__).parent / "t2.wav"
+    save_wav_16k(wav, np.zeros(16000, dtype="float32"))
+
+    def boom(s):
+        raise RuntimeError("Chua cai faster-whisper")
+    monkeypatch.setattr(vs.asr_whisper, "transcribe", boom)
+    try:
+        r = client.post("/api/transcribe_audio", files={"file": ("a.wav", wav.read_bytes(), "audio/wav")})
+    finally:
+        wav.unlink()
+    assert r.json()["ok"] is False and "faster-whisper" in r.json()["error"]

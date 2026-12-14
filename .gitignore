@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+# Khoa rieng tu / chung chi tu ky: server tu tao lai khi thieu
+voice_ai/key.pem
+voice_ai/cert.pem

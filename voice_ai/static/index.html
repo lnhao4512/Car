@@ -35,6 +35,8 @@
 </head>
 <body>
   <h2>🎙️ Xe Tránh Vật Cản — AI Giọng Nói</h2>
+  <div class="row" style="margin-bottom:12px"><a href="/dashboard" style="color:#fff;text-decoration:none;background:#334155;padding:8px 14px;border-radius:10px;font-weight:600;font-size:14px">📊 Dashboard</a>
+    <a href="/map" style="color:#fff;text-decoration:none;background:#334155;padding:8px 14px;border-radius:10px;font-weight:600;font-size:14px">🗺️ Bản đồ & Tự lái</a></div>
 
   <div class="card">
     <div class="row">
@@ -61,6 +63,9 @@
           <input id="chkCont" type="checkbox"> Chạy tới khi Dừng
         </label>
       </div>
+      <button id="btnHoldWh" class="big-mic" style="padding:14px;font-size:16px;background:linear-gradient(135deg,#0d9488,#2563eb)" onpointerdown="startHoldWh(event)" onpointerup="stopHoldWh()" onpointercancel="stopHoldWh()">
+        🤖 NHẤN GIỮ NÓI CẢ CÂU (Whisper, offline)
+      </button>
       <div id="aiResult" class="status">Sẵn sàng. Nhấn giữ nút trên để nói ("tiến", "lùi", "trái", "phải", "dừng", "né")...</div>
     </div>
 
@@ -288,6 +293,28 @@ async function trainModel() {
   ).join('<br>');
   trainInfo.innerHTML = `<b>✅ Huấn luyện xong (${rep.cv_folds}-fold CV)!</b><br>${rows}`;
   refreshStatus();
+}
+
+let holdWhActive = false;
+async function startHoldWh(e) {
+  e.preventDefault();
+  if (holdWhActive || holdAiActive) return;
+  try { await startMic(); holdWhActive = true; btnHoldWh.classList.add('rec'); btnHoldWh.textContent = '🔴 ĐANG NGHE... (Thả tay để gửi)'; }
+  catch (err) { aiResult.textContent = '⚠️ ' + err.message; }
+}
+async function stopHoldWh() {
+  if (!holdWhActive) return;
+  holdWhActive = false; btnHoldWh.classList.remove('rec');
+  btnHoldWh.textContent = '🤖 NHẤN GIỮ NÓI CẢ CÂU (Whisper, offline)';
+  const blob = stopMicToWavBlob();
+  aiResult.textContent = '⏳ Whisper đang nhận diện (lần đầu có thể mất vài chục giây để nạp model)...';
+  const fd = new FormData();
+  fd.append('file', blob, 'cmd.wav'); fd.append('continuous', chkCont.checked ? 'true' : 'false');
+  try {
+    const r = await fetch('/api/transcribe_audio', { method:'POST', body:fd }).then(x => x.json());
+    aiResult.textContent = r.error && !r.text ? '⚠️ ' + r.error
+      : `Nghe: "${r.text}" → ${r.ok ? r.parsed.desc + ' [' + r.car_msg + ']' : '⚠️ ' + r.error}`;
+  } catch (err) { aiResult.textContent = '⚠️ ' + err.message; }
 }
 
 function runWebSpeech() {
