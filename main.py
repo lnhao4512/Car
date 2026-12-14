@@ -20,8 +20,8 @@ DIR_PHAI = 1
 DUNG_3_SIEU_AM = True  # True: dung ca 3 con Giua/Trai/Phai; False: chi dung US_GIUA
 TOC_THANG = 650        # 0..1023  (L298N can duty cao hon TB6612)
 TOC_RE = 850           # Tang luc quay tai cho thang ma sat mat san
-KHOANG_CACH_DUNG = 22  # cm (cam bien Giua - du khoang cach phanh/quay dau)
-KHOANG_CACH_CANH = 18  # cm (2 cam bien cheo Trai/Phai)
+KHOANG_CACH_DUNG = 10  # cm (cam bien Giua - du khoang cach phanh/quay dau)
+KHOANG_CACH_CANH = 10  # cm (2 cam bien cheo Trai/Phai)
 T_QUAY = 0.55          # giay de quay khoang 90 do
 
 # ----- chan -----
