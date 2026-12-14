@@ -43,6 +43,7 @@
   <div class="row">
     <label>Độ tin cậy tối thiểu <input id="minScore" type="range" min="30" max="90" value="50" oninput="ms.textContent=this.value+'%'"> <b id="ms">50%</b></label>
     <label><input id="speak" type="checkbox"> 🔊 Đọc tên vật thể</label>
+    <label><input id="live" type="checkbox" checked> 📡 Phát lên Dashboard</label>
   </div>
   <div id="status" class="status">Bấm "Bật camera" rồi cho phép truy cập camera.</div>
 </div>
@@ -184,10 +185,11 @@ async function startCam() {
     stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: facing, width: {ideal: 640}}, audio: false});
     vid.srcObject = stream; await vid.play();
     running = true; say('✅ Đang nhận diện...'); loop();
+    clearInterval(pushTimer); pushTimer = setInterval(pushFrame, 120);   // video gui theo nhip rieng, khong doi model nhan dien
   } catch (e) { say('⚠️ ' + e.message, true); }
 }
 function stopCam(keepMsg) {
-  running = false;
+  running = false; clearInterval(pushTimer);
   if (stream) stream.getTracks().forEach(t => t.stop());
   stream = null; vid.srcObject = null;
   cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
@@ -212,6 +214,20 @@ async function loop() {
     } catch (e) { say('⚠️ Lỗi nhận diện: ' + e.message, true); running = false; break; }
     await new Promise(r => setTimeout(r, Math.max(30, 150 - (performance.now() - t0))));
   }
+}
+
+let pushing = false, lastPush = 0, pushTimer = null;
+const off = document.createElement('canvas');
+async function pushFrame() {          // ghep khung hinh + khung nhan dien thanh 1 anh JPEG gui len server (~8 khung/giay)
+  if (!$('live').checked || pushing || performance.now() - lastPush < 110 || !vid.videoWidth) return;
+  pushing = true; lastPush = performance.now();
+  try {
+    const W = Math.min(640, vid.videoWidth), H = Math.round(vid.videoHeight * W / vid.videoWidth);
+    off.width = W; off.height = H;
+    const x = off.getContext('2d'); x.drawImage(vid, 0, 0, W, H); x.drawImage(cv, 0, 0, W, H);
+    const blob = await new Promise(r => off.toBlob(r, 'image/jpeg', 0.6));
+    await fetch('/api/camera/frame', {method: 'POST', headers: {'Content-Type': 'image/jpeg'}, body: blob});
+  } catch {} finally { pushing = false; }
 }
 
 function render(preds, mine) {

@@ -1,4 +1,5 @@
 """May chu AI Giong Noi (HTTPS) cho xe_do_line: thu am tu dien thoai, train & du doan -> gui lenh ESP32."""
+import asyncio
 import datetime
 import ipaddress
 import json
@@ -21,9 +22,9 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -123,6 +124,10 @@ class State:
     report = None
     last_voice: dict = None
     vision: dict = {"ts": 0, "objects": []}
+    frame: bytes = b""              # khung hinh JPEG moi nhat tu camera dien thoai
+    frame_ts: float = 0.0
+    frame_seq: int = 0
+    frame_cond = None               # asyncio.Condition, tao khi co khung dau tien
     telemetry: dict = {"online": False}
     history = deque(maxlen=120)      # (ts, g, t, p) cho do thi dashboard
     events = deque(maxlen=60)        # nhat ky lenh gui xe
@@ -444,6 +449,52 @@ def api_custom_save(req: CustomObjectsReq):
     return {"ok": True, "counts": {k: len(v) for k, v in clean.items()}}
 
 
+MAX_FRAME_BYTES = 1_500_000
+
+
+@app.post("/api/camera/frame")
+async def api_camera_frame(request: Request):
+    """Dien thoai day tung khung JPEG (da ve san khung nhan dien) len de dashboard xem truc tiep."""
+    data = await request.body()
+    if not data or len(data) > MAX_FRAME_BYTES or data[:3] != b"\xff\xd8\xff":
+        raise HTTPException(400, "Can mot anh JPEG hop le (toi da 1.5 MB)")
+    if state.frame_cond is None:
+        state.frame_cond = asyncio.Condition()
+    async with state.frame_cond:
+        state.frame, state.frame_ts, state.frame_seq = data, time.time(), state.frame_seq + 1
+        state.frame_cond.notify_all()
+    return {"ok": True}
+
+
+@app.get("/api/camera/frame.jpg")
+def api_camera_frame_jpg():
+    if not state.frame:
+        raise HTTPException(404, "Chua co khung hinh")
+    return Response(state.frame, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/camera/stream")
+async def api_camera_stream(request: Request):
+    """MJPEG: dung truc tiep trong the <img src="/api/camera/stream">."""
+    if state.frame_cond is None:
+        state.frame_cond = asyncio.Condition()
+
+    async def gen():
+        seen = 0
+        while not await request.is_disconnected():
+            async with state.frame_cond:
+                try:
+                    await asyncio.wait_for(state.frame_cond.wait_for(lambda: state.frame_seq != seen), 5)
+                except asyncio.TimeoutError:
+                    continue
+                seen, data = state.frame_seq, state.frame
+            yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(data)).encode()
+                   + b"\r\n\r\n" + data + b"\r\n")
+
+    return StreamingResponse(gen(), media_type="multipart/x-mixed-replace; boundary=frame",
+                             headers={"Cache-Control": "no-store"})
+
+
 @app.get("/camera")
 def camera_page():
     return HTMLResponse((BASE_DIR / "static" / "camera.html").read_text(encoding="utf-8"))
@@ -478,6 +529,8 @@ def api_telemetry():
         "events": list(state.events)[:25],
         "voice": state.last_voice,
         "vision": state.vision,
+        "camera_seq": state.frame_seq,
+        "camera_age": (time.time() - state.frame_ts) if state.frame_ts else None,
         "nav": runner.status(),
         "model": {"loaded": state.model_bundle is not None, "name": best,
                   "accuracy": (rep.get("models", {}).get(best, {}) or {}).get("accuracy") if best else None,

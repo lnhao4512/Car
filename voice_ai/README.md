@@ -68,3 +68,8 @@ Mở `https://<IP_LAPTOP>:8443/camera` **trên điện thoại** → *Bật came
   2. Dạy thêm nhãn **"Nền"** (camera không thấy vật nào) và ít nhất 1 vật nữa. Cần ≥ 2 nhãn mới nhận diện.
   3. Học xong ngay trên điện thoại (đặc trưng MobileNet v2 + KNN, không cần GPU). Dữ liệu lưu ở `voice_ai/custom_objects.json` nên không mất khi tải lại trang. Vật đã dạy hiện thành thẻ tím 🧠 cùng độ tin cậy.
   - Mẹo: chụp ở đúng nơi/ánh sáng sẽ dùng; mỗi vật nên có mẫu từ nhiều khoảng cách. Phương pháp này nhận diện **cả khung hình** (không vẽ khung quanh vật); muốn khoanh vùng riêng cần train YOLO trên máy có GPU.
+
+### Xem camera trực tiếp trên Dashboard
+Trên trang `/camera` (điện thoại) giữ bật ô **📡 Phát lên Dashboard**. Điện thoại ghép khung hình + khung nhận diện thành ảnh JPEG (640 px, khoảng 8 khung/giây) gửi lên server; trang `/dashboard` (laptop) hiện **● LIVE** và phát lại dạng MJPEG. Bấm vào ảnh để xem toàn màn hình. Tắt ô phát hoặc tắt camera thì Dashboard báo "Chưa có tín hiệu" sau ~3 giây.
+- Tốc độ thực tế phụ thuộc điện thoại và Wi-Fi. Nếu giật, thử giảm số vật thể trong khung hình hoặc đứng gần router hơn.
+- Ảnh chỉ đi trong mạng nội bộ qua server của bạn, không gửi ra Internet, và không được lưu ra đĩa.

@@ -180,3 +180,17 @@ def test_custom_objects_roundtrip_and_validation(client, monkeypatch, tmp_path):
     assert got["Cốc của tôi"][0][0] == 0.1235            # lam tron 4 chu so
     assert client.post("/api/vision/custom", json={"samples": {"a": [[1.0] * 16, [1.0] * 8]}}).status_code == 400
     assert client.post("/api/vision/custom", json={"samples": {"a": [[1.0, 2.0]]}}).status_code == 400
+
+
+JPEG = b"\xff\xd8\xff\xe0" + b"0" * 64 + b"\xff\xd9"
+
+
+def test_camera_frame_upload_validation_and_latest(client):
+    assert client.get("/api/camera/frame.jpg").status_code in (404, 200)
+    assert client.post("/api/camera/frame", content=b"not a jpeg").status_code == 400
+    assert client.post("/api/camera/frame", content=b"\xff\xd8\xff" + b"0" * 1_600_000).status_code == 400
+    assert client.post("/api/camera/frame", content=JPEG).json()["ok"]
+    r = client.get("/api/camera/frame.jpg")
+    assert r.status_code == 200 and r.content == JPEG and r.headers["content-type"] == "image/jpeg"
+    age = client.get("/api/telemetry").json()["camera_age"]
+    assert age is not None and age < 5
