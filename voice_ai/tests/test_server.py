@@ -137,7 +137,7 @@ def test_transcribe_audio_with_fake_asr(client, monkeypatch):
     import numpy as np
     from features import save_wav_16k
     wav = Path(__file__).parent / "t.wav"
-    save_wav_16k(wav, np.zeros(16000, dtype="float32"))
+    save_wav_16k(wav, (0.3 * np.sin(np.arange(16000) * 0.1)).astype("float32"))
     monkeypatch.setattr(vs.asr_whisper, "transcribe", lambda s: "quay trái 2 giây")
     try:
         r = client.post("/api/transcribe_audio", files={"file": ("a.wav", wav.read_bytes(), "audio/wav")})
@@ -153,7 +153,7 @@ def test_transcribe_missing_dependency_is_reported(client, monkeypatch):
     import numpy as np
     from features import save_wav_16k
     wav = Path(__file__).parent / "t2.wav"
-    save_wav_16k(wav, np.zeros(16000, dtype="float32"))
+    save_wav_16k(wav, (0.3 * np.sin(np.arange(16000) * 0.1)).astype("float32"))
 
     def boom(s):
         raise RuntimeError("Chua cai faster-whisper")
@@ -230,3 +230,24 @@ def test_all_pages_use_shared_design_system(client):
         assert "/static/style.css" in html and "/static/app.js" in html and 'id="appbar"' in html
     for asset in ("/static/style.css", "/static/app.js"):
         assert client.get(asset).status_code == 200
+
+
+def test_recording_without_speech_never_moves_the_car(client, monkeypatch, tmp_path):
+    """Loi that: cham nut roi chua kip noi -> 0.2 giay tieng nen bi AI doan thanh "tien" va xe chay."""
+    import numpy as np
+    from features import save_wav_16k
+    monkeypatch.setattr(vs.asr_whisper, "transcribe", lambda s: "tiến")
+    rng = np.random.default_rng(0)
+    for seconds, level in ((0.0, 0.0), (0.15, 0.003), (0.15, 0.2), (1.2, 0.0), (1.2, 0.003), (3.0, 0.005)):
+        wav = tmp_path / "t.wav"
+        save_wav_16k(wav, rng.normal(0, level, int(16000 * seconds)).astype("float32"))
+        for api in ("/api/predict_audio", "/api/transcribe_audio"):
+            j = client.post(api, files={"file": ("a.wav", wav.read_bytes(), "audio/wav")}).json()
+            assert not j.get("executed") and "Chưa nghe thấy" in (j.get("desc") or j.get("error")), (seconds, level, api)
+    assert client.sent == []
+
+
+def test_every_real_command_clip_still_counts_as_speech():
+    from features import has_speech, load_wav_16k
+    clips = [f for d in ("tien", "lui", "trai", "phai", "dung", "ne") for f in (vs.DATASET_DIR / d).glob("*.wav")]
+    assert clips and [f.name for f in clips if not has_speech(load_wav_16k(f))] == []

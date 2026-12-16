@@ -1,16 +1,18 @@
 """Xe tranh vat can + dieu khien qua Wi-Fi / Giong noi: ESP32 + L298N + 3x HC-SR04 (MicroPython).
 
 Doi CHE_DO de test tung phan:  "motor" -> "cambien" -> "us_giua" / "us_trai" / "us_phai" -> "ne" -> "wifi"
-CHE_DO = "wifi": xe vao Wi-Fi WIFI_TEN, Shell in ra dia chi de mo tren dien thoai.
+CHE_DO = "wifi": xe thu lan luot cac mang trong DS_WIFI, Shell in ra dia chi de mo tren dien thoai.
 """
 from machine import Pin, PWM, time_pulse_us
 from time import sleep, sleep_ms, sleep_us, ticks_ms, ticks_diff
 
 CHE_DO = "wifi"        # "wifi" | "motor" | "cambien" | "us_giua" | "us_trai" | "us_phai" | "ne"
 
-# ----- Wi-Fi nha (chi 2.4GHz). Dien mat khau vao giua 2 dau nhay -----
-WIFI_TEN = "TEN_WIFI"
-WIFI_MATKHAU = "MAT_KHAU"
+# ----- Cac mang Wi-Fi xe biet (chi 2.4GHz). Xe uu tien mang dang co song, theo thu tu duoi day -----
+DS_WIFI = [
+    ("TEN_WIFI_NHA", "MAT_KHAU"),        # Wi-Fi nha
+    ("TEN_4G_DIEN_THOAI", "MAT_KHAU"),   # phat 4G tu dien thoai
+]
 
 # ----- chinh cho khop xe that -----
 # Banh TRAI bi nguoc cuc (-1), banh PHAI dung chieu (1).
@@ -20,8 +22,9 @@ DIR_PHAI = 1
 DUNG_3_SIEU_AM = True  # True: dung ca 3 con Giua/Trai/Phai; False: chi dung US_GIUA
 TOC_THANG = 650        # 0..1023  (L298N can duty cao hon TB6612)
 TOC_RE = 850           # Tang luc quay tai cho thang ma sat mat san
-KHOANG_CACH_DUNG = 10  # cm (cam bien Giua - du khoang cach phanh/quay dau)
+KHOANG_CACH_DUNG = 20  # cm (cam bien Giua - du khoang cach phanh/quay dau)
 KHOANG_CACH_CANH = 10  # cm (2 cam bien cheo Trai/Phai)
+MAT_MANG_MS = 3000     # dang 'chay toi khi bam dung' ma qua thoi gian nay khong nhan duoc yeu cau nao -> tu dung
 T_QUAY = 0.55          # giay de quay khoang 90 do
 TI_LE_RE = 0.45        # tien + re: banh phia trong quay bang ti le nay x toc do (0 = xoay quanh banh trong)
 
@@ -214,14 +217,21 @@ def chay_wifi():
     sta.active(True)
     sleep_ms(250)
     ip = None
-    if WIFI_TEN and WIFI_MATKHAU:
-        print("Dang vao Wi-Fi", WIFI_TEN, "...")
+    try:
+        thay = [m[0].decode() for m in sta.scan()]
+    except OSError:
+        thay = []
+    print("Mang thay duoc:", thay)
+    # mang dang co song thu truoc; neu scan loi thi van thu het
+    thu_tu = [m for m in DS_WIFI if m[0] in thay] or list(DS_WIFI)
+    for ten, mk in thu_tu:
+        print("Dang vao Wi-Fi", ten, "...")
         for lan in range(2):
             try:
                 if sta.isconnected():
                     sta.disconnect()
                     sleep_ms(200)
-                sta.connect(WIFI_TEN, WIFI_MATKHAU)
+                sta.connect(ten, mk)
                 bat_dau = ticks_ms()
                 while not sta.isconnected() and ticks_diff(ticks_ms(), bat_dau) < 12000:
                     sleep_ms(200)
@@ -235,10 +245,9 @@ def chay_wifi():
                 sleep_ms(300)
         if sta.isconnected():
             ip = sta.ifconfig()[0]
-        else:
-            print("Khong vao duoc (sai mat khau, mang 5GHz, hoac o xa).")
-    else:
-        print("Chua dien mat khau Wi-Fi o dong WIFI_MATKHAU.")
+            print("Da vao", ten)
+            break
+        print("Khong vao duoc", ten, "(sai mat khau, mang 5GHz, hoac o xa).")
     if ip is None:                      # du phong: xe tu phat Wi-Fi
         sta.active(False)
         ap = network.WLAN(network.AP_IF)
@@ -251,7 +260,7 @@ def chay_wifi():
     sv.bind(("0.0.0.0", CONG))
     sv.listen(4)
     print("=== MO TREN DIEN THOAI:  http://%s ===" % ip)
-    st = {"mode": "tay", "cmd": "s", "luc": ticks_ms(), "han": 600}
+    st = {"mode": "tay", "cmd": "s", "luc": ticks_ms(), "han": 600, "nghe": ticks_ms()}
 
     def xu_ly():
         global TOC_THANG, TOC_RE, TI_LE_RE
@@ -262,6 +271,8 @@ def chay_wifi():
             c.settimeout(0.15)
             dong = c.recv(2048).split(b" ")
             url = dong[1].decode() if len(dong) > 1 else "/"
+            if len(dong) > 1:
+                st["nghe"] = ticks_ms()     # con lien lac duoc voi may chu / dien thoai
             than = b"ok"
             if url == "/":
                 than = TRANG.encode()
@@ -314,10 +325,13 @@ def chay_wifi():
         while True:
             xu_ly()
             if st["mode"] == "tay":
-                # mat ket noi hoac het thoi gian lenh (&t=...) thi dung; han=0 giu chay toi khi bam dung
+                # het thoi gian lenh (&t=...) thi dung; han=0 giu chay toi khi bam dung hoac mat mang
+                if st["han"] == 0 and st["cmd"] != "s" and ticks_diff(ticks_ms(), st["nghe"]) > MAT_MANG_MS:
+                    st["cmd"] = "s"         # xoa lenh: co mang lai xe cung khong tu chay tiep
+                    print("Mat ket noi -> dung xe")
                 con_han = st["han"] == 0 or ticks_diff(ticks_ms(), st["luc"]) < st["han"]
                 lenh = st["cmd"] if con_han else "s"
-                if lenh in ("f", "q", "e") and st["han"] != 600 and ticks_diff(ticks_ms(), lan_do) > 80:
+                if lenh in ("f", "q", "e") and ticks_diff(ticks_ms(), lan_do) > 80:
                     lan_do = ticks_ms()
                     if khoang_cach(US_GIUA) < KHOANG_CACH_DUNG:
                         lenh = "s"

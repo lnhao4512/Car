@@ -87,6 +87,25 @@ def save_wav_16k(path, samples: np.ndarray):
         wf.writeframes(pcm.tobytes())
 
 
+MIN_RECORD_S = 0.35          # ghi ngan hon: chua kip noi
+MIN_SPEECH_RMS = 0.012       # tieng noi that cua bo mau: 0.036 - 0.44
+MIN_SPEECH_S = 0.10          # tong thoi gian co tieng
+
+
+def has_speech(samples: np.ndarray) -> bool:
+    """False neu doan ghi qua ngan hoac khong co tieng noi.
+
+    Can thiet vi align_and_pad khuech dai moi doan len muc toi da: 0.2 giay tieng nen se bi mo hinh doan thanh "tien".
+    """
+    if len(samples) < MIN_RECORD_S * SAMPLE_RATE:
+        return False
+    n = int(0.02 * SAMPLE_RATE)
+    sig = samples - np.mean(samples)
+    rms = np.sqrt(np.mean(sig[: len(sig) // n * n].reshape(-1, n) ** 2, axis=1))
+    level = max(MIN_SPEECH_RMS, 0.15 * float(np.percentile(rms, 98)))
+    return float(np.sum(rms > level)) * 0.02 >= MIN_SPEECH_S
+
+
 def align_and_pad(samples: np.ndarray, target_len=CLIP_SAMPLES):
     """Can giua doan am thanh co nang luong cao nhat va tra ve (aligned_norm, raw_rms_mean, raw_rms_max)."""
     if len(samples) == 0:

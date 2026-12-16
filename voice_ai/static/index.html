@@ -41,13 +41,13 @@
   <div id="tabCtrl" class="grid cols-2">
     <div class="card">
       <div class="card-title"><span class="ico">🎙️</span>Giọng nói</div>
-      <button id="btnHoldAi" class="big-mic" onpointerdown="startHoldAi(event)" onpointerup="stopHoldAi()" onpointercancel="stopHoldAi()">🎙️ Nhấn giữ để nói — AI tự train</button>
-      <button id="btnHoldWh" class="big-mic alt" style="min-height:64px;font-size:16px" onpointerdown="startHoldWh(event)" onpointerup="stopHoldWh()" onpointercancel="stopHoldWh()">🤖 Nói cả câu — Whisper (offline)</button>
+      <button id="btnHoldAi" class="big-mic">🎙️ Giữ hoặc chạm để nói — AI tự train</button>
+      <button id="btnHoldWh" class="big-mic alt" style="min-height:64px;font-size:16px">🤖 Nói cả câu — Whisper (offline)</button>
       <div class="row between">
         <button class="ok" onclick="runWebSpeech()">🗣️ Nói câu dài (Web Speech)</button>
         <label class="switch"><input id="chkCont" type="checkbox"> Chạy tới khi bấm Dừng</label>
       </div>
-      <div id="aiResult" class="console">Sẵn sàng. Nhấn giữ nút phía trên rồi nói: <b>tiến</b>, <b>lùi</b>, <b>trái</b>, <b>phải</b>, <b>dừng</b>, <b>né</b>…</div>
+      <div id="aiResult" class="console">Sẵn sàng. Giữ nút (hoặc chạm một cái) rồi nói: <b>tiến</b>, <b>lùi</b>, <b>trái</b>, <b>phải</b>, <b>dừng</b>, <b>né</b>…</div>
     </div>
 
     <div class="card">
@@ -164,7 +164,7 @@ function stopBtn() {
 }
 
 // --- Web Audio API -> 16kHz PCM WAV encoder (no ffmpeg needed!) ---
-let audioCtx = null, mediaStream = null, recBuffers = [], recNode = null, isRecording = false;
+let audioCtx = null, mediaStream = null, recBuffers = [], recNode = null, isRecording = false, recLevels = [];
 
 async function startMic() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -178,10 +178,14 @@ async function startMic() {
   }
   if (audioCtx.state === 'suspended') await audioCtx.resume();
   const src = audioCtx.createMediaStreamSource(mediaStream);
-  recNode = audioCtx.createScriptProcessor(4096, 1, 1);
-  recBuffers = [];
+  recNode = audioCtx.createScriptProcessor(2048, 1, 1);
+  recBuffers = []; recLevels = [];
   recNode.onaudioprocess = e => {
-    if (isRecording) recBuffers.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    if (!isRecording) return;
+    const d = new Float32Array(e.inputBuffer.getChannelData(0));
+    recBuffers.push(d);
+    let s = 0; for (const v of d) s += v * v;
+    recLevels.push({ t: performance.now(), ms: d.length / audioCtx.sampleRate * 1000, rms: Math.sqrt(s / d.length) });
   };
   src.connect(recNode);
   recNode.connect(audioCtx.destination);
@@ -220,33 +224,83 @@ function encodeWav16(samples, sr) {
   return new Blob([buf], { type: 'audio/wav' });
 }
 
-let holdAiActive = false;
-async function startHoldAi(e) {
-  e.preventDefault();
-  if (holdAiActive) return;
-  try {
-    await startMic();
-    holdAiActive = true;
-    btnHoldAi.classList.add('rec');
-    btnHoldAi.textContent = '🔴 Đang nghe… thả tay để gửi';
-  } catch (err) { aiResult.textContent = '⚠️ ' + err.message; }
+// --- Nut noi: giu de noi, hoac cham 1 cai roi noi. Tha tay som / dien thoai tu huy cham thi VAN nghe tiep, khong gui doan im lang ---
+let talkBusy = false;
+function setupTalk(btn, opt) {
+  const idleText = btn.textContent;
+  let st = 'off', t0 = 0, timer = null, released = false;        // off | starting | held | free | sending
+  const reset = () => { clearInterval(timer); st = 'off'; talkBusy = false; btn.classList.remove('rec'); btn.textContent = idleText; };
+  const heard = () => {                                          // {on: co tieng noi chua, quiet: im lang bao nhieu ms roi, peak}
+    const lv = recLevels.map(x => x.rms).sort((p, q) => p - q);
+    const th = Math.max(0.012, 3 * (lv[Math.floor(lv.length * 0.2)] || 0));
+    const loud = recLevels.filter(x => x.rms > th);
+    const ms = loud.reduce((s, x) => s + x.ms, 0);
+    return { on: ms >= 120, quiet: loud.length ? performance.now() - loud[loud.length - 1].t : 0, peak: lv[lv.length - 1] || 0 };
+  };
+  const free = () => { st = 'free'; t0 = performance.now(); btn.textContent = '🔴 Đang nghe… nói đi, nói xong tự gửi'; };
+  const cancel = msg => { stopMicToWavBlob(); reset(); aiResult.textContent = msg; };
+  const finish = async () => {
+    if (st !== 'held' && st !== 'free') return;
+    st = 'sending';
+    await new Promise(r => setTimeout(r, 150));                  // lay not phan cuoi cau con trong bo dem
+    const blob = stopMicToWavBlob();
+    reset();
+    try { await opt.send(blob); } catch (err) { aiResult.textContent = '⚠️ ' + err.message; }
+  };
+  const tick = () => {
+    const h = heard(), el = performance.now() - t0;
+    if (st === 'free') {
+      if (h.on && h.quiet >= opt.tail) finish();
+      else if (el > opt.maxFree) h.on ? finish() : cancel('🤫 Chưa nghe thấy tiếng nói, xe không chạy. Bấm lại rồi nói.');
+    } else if (st === 'held' && el > 20000) finish();
+  };
+  btn.addEventListener('pointerdown', async e => {
+    e.preventDefault();
+    if (st === 'free') { heard().on ? finish() : cancel('Đã hủy, xe không chạy.'); return; }
+    if (st !== 'off' || talkBusy) return;
+    st = 'starting'; talkBusy = true; released = false;
+    try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+    btn.textContent = '⏳ Đang mở micro…';
+    try { await startMic(); } catch (err) { reset(); aiResult.textContent = '⚠️ ' + err.message; return; }
+    btn.classList.add('rec');
+    timer = setInterval(tick, 50);
+    if (released) free();
+    else { st = 'held'; t0 = performance.now(); btn.textContent = '🔴 Đang nghe… nói xong thả tay'; }
+  });
+  btn.addEventListener('pointerup', () => {
+    if (st === 'starting') { released = true; return; }
+    if (st !== 'held') return;
+    const h = heard();
+    // da noi xong -> gui; giu lau trong phong on (khong tach duoc tieng noi) -> gui de may chu quyet dinh
+    if (h.on || (performance.now() - t0 >= 1000 && h.peak >= 0.012)) finish(); else free();
+  });
+  // dien thoai tu huy thao tac cham (menu nhan giu, vuot...): nghe tiep thay vi gui som
+  ['pointercancel', 'lostpointercapture'].forEach(n => btn.addEventListener(n, () => {
+    if (st === 'starting') released = true; else if (st === 'held') free();
+  }));
+  btn.addEventListener('contextmenu', e => e.preventDefault());
 }
 
-async function stopHoldAi() {
-  if (!holdAiActive) return;
-  holdAiActive = false;
-  btnHoldAi.classList.remove('rec');
-  btnHoldAi.textContent = '🎙️ Nhấn giữ để nói — AI tự train';
-  const blob = stopMicToWavBlob();
+setupTalk(btnHoldAi, { tail: 600, maxFree: 6000, send: async blob => {
   aiResult.textContent = '⏳ AI đang nhận diện...';
   const fd = new FormData();
   fd.append('file', blob, 'cmd.wav');
   fd.append('continuous', chkCont.checked ? 'true' : 'false');
   const r = await fetch('/api/predict_audio', { method:'POST', body:fd }).then(x => x.json());
   if (!r.ok) { aiResult.textContent = '⚠️ ' + r.error; return; }
+  if (r.label === 'noise') { aiResult.textContent = '🤫 ' + r.desc; return; }
   const pct = (r.confidence * 100).toFixed(0);
   aiResult.innerHTML = `AI đoán: <b>${r.label}</b> (${pct}%) → <b>${r.desc}</b>` + (r.car_msg ? ` [${r.car_msg}]` : '');
-}
+} });
+
+setupTalk(btnHoldWh, { tail: 1000, maxFree: 10000, send: async blob => {
+  aiResult.textContent = '⏳ Whisper đang nhận diện (lần đầu có thể mất vài chục giây để nạp model)...';
+  const fd = new FormData();
+  fd.append('file', blob, 'cmd.wav'); fd.append('continuous', chkCont.checked ? 'true' : 'false');
+  const r = await fetch('/api/transcribe_audio', { method:'POST', body:fd }).then(x => x.json());
+  aiResult.textContent = r.error && !r.text ? '⚠️ ' + r.error
+    : `Nghe: "${r.text}" → ${r.ok ? r.parsed.desc + ' [' + r.car_msg + ']' : '⚠️ ' + r.error}`;
+} });
 
 async function recordSample1200() {
   try {
@@ -289,28 +343,6 @@ async function trainModel() {
     trainInfo.appendChild(d);
   });
   refreshStatus();
-}
-
-let holdWhActive = false;
-async function startHoldWh(e) {
-  e.preventDefault();
-  if (holdWhActive || holdAiActive) return;
-  try { await startMic(); holdWhActive = true; btnHoldWh.classList.add('rec'); btnHoldWh.textContent = '🔴 Đang nghe… thả tay để gửi'; }
-  catch (err) { aiResult.textContent = '⚠️ ' + err.message; }
-}
-async function stopHoldWh() {
-  if (!holdWhActive) return;
-  holdWhActive = false; btnHoldWh.classList.remove('rec');
-  btnHoldWh.textContent = '🤖 Nói cả câu — Whisper (offline)';
-  const blob = stopMicToWavBlob();
-  aiResult.textContent = '⏳ Whisper đang nhận diện (lần đầu có thể mất vài chục giây để nạp model)...';
-  const fd = new FormData();
-  fd.append('file', blob, 'cmd.wav'); fd.append('continuous', chkCont.checked ? 'true' : 'false');
-  try {
-    const r = await fetch('/api/transcribe_audio', { method:'POST', body:fd }).then(x => x.json());
-    aiResult.textContent = r.error && !r.text ? '⚠️ ' + r.error
-      : `Nghe: "${r.text}" → ${r.ok ? r.parsed.desc + ' [' + r.car_msg + ']' : '⚠️ ' + r.error}`;
-  } catch (err) { aiResult.textContent = '⚠️ ' + err.message; }
 }
 
 function runWebSpeech() {

@@ -32,7 +32,7 @@ import asr_whisper
 import embeddings
 import navigation as nav
 import vision_assets
-from features import load_wav_16k, save_wav_16k
+from features import has_speech, load_wav_16k, save_wav_16k
 from nlp_voice import parse_vietnamese_command
 from train_voice import COMMANDS, train_from_dataset
 
@@ -44,6 +44,7 @@ KEY_PATH = BASE_DIR / "key.pem"
 CONFIG_PATH = BASE_DIR / "car_config.json"
 CUSTOM_PATH = BASE_DIR / "custom_objects.json"
 
+NO_SPEECH = "Chưa nghe thấy tiếng nói, xe không chạy"
 LABEL_MAP = {
     "tien": ("c", "f", 1500, "Tiến thẳng"),
     "lui": ("c", "b", 1200, "Lùi lại"),
@@ -281,6 +282,8 @@ async def api_predict_audio(
 
     raw = await file.read()
     samples = load_wav_16k(raw)
+    if not has_speech(samples):     # im lang / cham nham nut: khong duoc doan ra lenh
+        return {"ok": True, "label": "noise", "confidence": 0.0, "executed": False, "desc": NO_SPEECH, "top3": []}
     kind = state.model_bundle.get("feature", "mfcc")      # model cu (khong co khoa nay) dung MFCC
     if kind == "emb" and not embeddings.ensure_models():
         return {"ok": False, "error": "Thieu model nhung giong noi (can Internet 1 lan hoac cai onnxruntime). Xem terminal server."}
@@ -337,6 +340,8 @@ async def api_transcribe_audio(file: UploadFile = File(...), continuous: bool = 
     """Ghi am -> Whisper (model co san) -> phan tich cau tieng Viet -> gui xe."""
     raw = await file.read()
     samples = load_wav_16k(raw)
+    if not has_speech(samples):
+        return {"ok": False, "error": NO_SPEECH}
     try:
         text = await run_in_threadpool(asr_whisper.transcribe, samples)
     except RuntimeError as e:
