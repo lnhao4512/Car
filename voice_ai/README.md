@@ -71,7 +71,7 @@ Mở `https://<IP_LAPTOP>:8443/camera` **trên điện thoại** → *Bật came
   - Mẹo: chụp ở đúng nơi/ánh sáng sẽ dùng; mỗi vật nên có mẫu từ nhiều khoảng cách. Phương pháp này nhận diện **cả khung hình** (không vẽ khung quanh vật); muốn khoanh vùng riêng cần train YOLO trên máy có GPU.
 
 ### Xem camera trực tiếp trên Dashboard
-Trên trang `/camera` (điện thoại) giữ bật ô **📡 Phát lên Dashboard**. Điện thoại ghép khung hình + khung nhận diện thành ảnh JPEG (640 px, khoảng 8 khung/giây) gửi lên server; trang `/dashboard` (laptop) hiện **● LIVE** và phát lại dạng MJPEG. Bấm vào ảnh để xem toàn màn hình. Tắt ô phát hoặc tắt camera thì Dashboard báo "Chưa có tín hiệu" sau ~3 giây.
+Trên trang `/camera` (điện thoại) giữ bật ô **📡 Phát lên Dashboard**. Điện thoại ghép khung hình + khung nhận diện thành ảnh JPEG (640 px, tối đa 30 khung/giây; mạng nghẽn thì tự giảm cỡ ảnh để giữ độ mượt) gửi lên server; trang `/dashboard` (laptop) hiện **● LIVE** và phát lại dạng MJPEG. Bấm vào ảnh để xem toàn màn hình. Tắt ô phát hoặc tắt camera thì Dashboard báo "Chưa có tín hiệu" sau ~3 giây.
 - Tốc độ thực tế phụ thuộc điện thoại và Wi-Fi. Nếu giật, thử giảm số vật thể trong khung hình hoặc đứng gần router hơn.
 - Ảnh chỉ đi trong mạng nội bộ qua server của bạn, không gửi ra Internet, và không được lưu ra đĩa.
 
@@ -82,5 +82,5 @@ Nút **Huấn luyện mô hình AI ngay** giờ dùng **model nhúng giọng nó
 - Mỗi mẫu được nhân thêm (nói nhanh/chậm, có ồn, nói nhỏ) **chỉ trong lúc train**; điểm kiểm tra tách theo mẫu gốc nên không rò dữ liệu.
 - Báo cáo có 2 điểm: **sạch** (như lúc thu) và **méo** (nói nhanh/chậm, ồn, nhỏ). Mô hình tốt nhất được chọn theo trung bình hai điểm, nên ít "ảo" hơn.
 - Nếu có ít hơn 20 mẫu *Nhiễu nền*, hệ thống tự thêm nhiễu tổng hợp để xe biết từ chối âm thanh không phải lệnh. Vẫn nên thu nhiễu thật (tiếng quạt, tiếng xe chạy, tiếng nói chuyện).
-- Kết quả đo trên bộ dữ liệu mẫu 95 clip: MFCC cũ đạt ~83% khi âm thanh bị méo và nhầm trái↔phải 23/180 lượt; model nhúng đạt ~96% và 0 lượt nhầm. Đây là thử nghiệm cùng một người nói; ngoài đời cần thu thêm giọng/khoảng cách khác nhau.
+- Kết quả đo trên bộ dữ liệu mẫu 95 clip: MFCC cũ đạt ~83% khi âm thanh bị méo và nhầm trái↔phải 9/120 lượt; model nhúng đạt ~96% và 0 lượt nhầm. Đây là thử nghiệm cùng một người nói; ngoài đời cần thu thêm giọng/khoảng cách khác nhau.
 - Chạy bằng dòng lệnh: `python voice_ai/train_voice.py`.

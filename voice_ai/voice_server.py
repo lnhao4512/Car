@@ -3,6 +3,7 @@ import asyncio
 import datetime
 import ipaddress
 import json
+import logging
 import os
 import socket
 import sys
@@ -131,6 +132,7 @@ class State:
     frame: bytes = b""              # khung hinh JPEG moi nhat tu camera dien thoai
     frame_ts: float = 0.0
     frame_seq: int = 0
+    frame_src: tuple = ("", 0)       # (phien phat, so thu tu) cua khung moi nhat
     frame_cond = None               # asyncio.Condition, tao khi co khung dau tien
     telemetry: dict = {"online": False}
     history = deque(maxlen=120)      # (ts, g, t, p) cho do thi dashboard
@@ -475,6 +477,13 @@ async def api_camera_frame(request: Request):
     data = await request.body()
     if not data or len(data) > MAX_FRAME_BYTES or data[:3] != b"\xff\xd8\xff":
         raise HTTPException(400, "Can mot anh JPEG hop le (toi da 1.5 MB)")
+    src = (request.headers.get("x-stream", ""), request.headers.get("x-seq", ""))
+    if src[0] and src[1].isdigit():
+        # Dien thoai gui song song nhieu khung: khung den tre hon khung moi hon thi bo, tranh hinh giat lui
+        src = (src[0], int(src[1]))
+        if src[0] == state.frame_src[0] and src[1] <= state.frame_src[1]:
+            return {"ok": True, "dropped": True}
+        state.frame_src = src
     if state.frame_cond is None:
         state.frame_cond = asyncio.Condition()
     async with state.frame_cond:
@@ -498,6 +507,7 @@ async def api_camera_stream(request: Request):
 
     async def gen():
         seen = 0
+        yield b"--frame\r\n"
         while not await request.is_disconnected():
             async with state.frame_cond:
                 try:
@@ -505,8 +515,9 @@ async def api_camera_stream(request: Request):
                 except asyncio.TimeoutError:
                     continue
                 seen, data = state.frame_seq, state.frame
-            yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(data)).encode()
-                   + b"\r\n\r\n" + data + b"\r\n")
+            # Gui dau ngan cach ngay sau anh: trinh duyet chi ve anh khi thay dau ngan cach ke tiep
+            yield (b"Content-Type: image/jpeg\r\nContent-Length: " + str(len(data)).encode()
+                   + b"\r\n\r\n" + data + b"\r\n--frame\r\n")
 
     return StreamingResponse(gen(), media_type="multipart/x-mixed-replace; boundary=frame",
                              headers={"Cache-Control": "no-store"})
@@ -622,7 +633,14 @@ def api_nav_stop():
     return {"ok": True}
 
 
+class _SkipFrameLog(logging.Filter):
+    """Khong in log cho tung khung hinh (~30 dong/giay lam cham server)."""
+    def filter(self, record):
+        return "POST /api/camera/frame " not in record.getMessage()
+
+
 if __name__ == "__main__":
+    logging.getLogger("uvicorn.access").addFilter(_SkipFrameLog())
     lan_ip = get_lan_ip()
     ensure_ssl_cert(lan_ip)
     port = int(os.getenv("VOICE_PORT", "8443"))

@@ -210,6 +210,23 @@ def test_camera_frame_upload_validation_and_latest(client):
     assert age is not None and age < 5
 
 
+def test_camera_frames_arriving_out_of_order_are_dropped(client):
+    def post(tag, stream, seq):
+        return client.post("/api/camera/frame", content=JPEG + tag, headers={"X-Stream": stream, "X-Seq": str(seq)}).json()
+    assert "dropped" not in post(b"a", "s1", 2)
+    assert post(b"b", "s1", 1)["dropped"]                      # khung cu den tre
+    assert client.get("/api/camera/frame.jpg").content == JPEG + b"a"
+    assert "dropped" not in post(b"c", "s2", 1)                # tai lai trang -> phien moi dem lai tu 1
+    assert client.get("/api/camera/frame.jpg").content == JPEG + b"c"
+
+
+def test_frame_uploads_are_not_logged():
+    import logging
+    rec = lambda path: logging.LogRecord("uvicorn.access", 20, "", 0, '%s - "%s %s HTTP/%s" %d', ("1", "POST", path, "1.1", 200), None)
+    assert not vs._SkipFrameLog().filter(rec("/api/camera/frame"))
+    assert vs._SkipFrameLog().filter(rec("/api/vision/report"))
+
+
 def test_arc_and_curvature_commands_build_correct_urls(monkeypatch):
     urls = []
 

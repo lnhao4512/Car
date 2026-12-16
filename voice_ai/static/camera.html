@@ -10,6 +10,8 @@
   .stage { position:relative; width:100%; background:#000; border-radius:14px; overflow:hidden; line-height:0; min-height:200px; box-shadow:0 0 0 1px var(--line-2); }
   .stage video, .stage canvas { width:100%; height:auto; display:block; }
   .stage canvas { position:absolute; inset:0; }
+  .fps { position:absolute; top:8px; right:8px; z-index:2; padding:4px 9px; border-radius:9px; background:rgba(0,0,0,.6); color:#d1fae5; font:600 12px/1.4 monospace; }
+  .fps:empty { display:none; }
   .opts { display:flex; flex-wrap:wrap; gap:10px 20px; margin-top:12px; align-items:center; }
   .opts input[type=range] { flex:none; width:150px; min-width:0; }
   .item { display:flex; justify-content:space-between; align-items:center; background:rgba(0,0,0,.28); box-shadow:inset 0 0 0 1px var(--line); border-radius:11px; padding:7px 8px 7px 12px; margin-top:8px; font-size:14px; }
@@ -29,7 +31,7 @@
   <div class="grid cols-21">
     <div>
       <div class="card">
-        <div class="stage"><video id="vid" playsinline muted></video><canvas id="cv"></canvas></div>
+        <div class="stage"><video id="vid" playsinline muted></video><canvas id="cv"></canvas><div id="fps" class="fps"></div></div>
         <div class="row">
           <button id="btnStart" class="primary" onclick="startCam()">📷 Bật camera</button>
           <button onclick="flipCam()">🔄 Đổi camera</button>
@@ -93,23 +95,43 @@ window.detector = () => model;   // dung cho kiem thu
 function say(t, bad) { $('status').textContent = t; $('status').className = 'status' + (bad ? ' bad' : ''); }
 function loadScript(src) { return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Không tải được ' + src)); document.head.appendChild(s); }); }
 
+async function checkAssets() {
+  const st = await fetch('/api/vision/assets').then(r => r.json());
+  if (!st.ready) throw new Error('Server chưa có model nhận diện. Hãy chạy "python voice_ai/vision_assets.py" trên laptop (cần Internet) rồi tải lại trang.');
+}
 let tfReady = null;
 function ensureTf() {
   if (!tfReady) tfReady = (async () => {
-    const st = await fetch('/api/vision/assets').then(r => r.json());
-    if (!st.ready) throw new Error('Server chưa có model nhận diện. Hãy chạy "python voice_ai/vision_assets.py" trên laptop (cần Internet) rồi tải lại trang.');
+    await checkAssets();
     await loadScript('/static/vendor/tf.min.js');
     try { await tf.setBackend('webgl'); } catch { await tf.setBackend('cpu'); }
   })().catch(e => { tfReady = null; throw e; });
   return tfReady;
 }
-async function loadModel() {
-  if (model) return model;
-  say('⏳ Đang nạp model nhận diện (lần đầu mất vài giây)...');
+function workerDetector() {            // nhan dien o luong rieng; trinh duyet cu khong ho tro thi bao loi de dung luong chinh
+  return new Promise((ok, no) => {
+    if (!window.Worker || !window.OffscreenCanvas || !window.createImageBitmap) return no(new Error('Không hỗ trợ worker'));
+    const w = new Worker('/static/detect_worker.js'), wait = new Map(); let id = 0;
+    const fail = e => { wait.forEach(p => p.no(e)); wait.clear(); };
+    w.onerror = e => fail(new Error(e.message || 'Worker lỗi'));
+    w.onmessage = ({data}) => { const p = wait.get(data.id); if (!p) return; wait.delete(data.id); data.error ? p.no(new Error(data.error)) : p.ok(data.preds); };
+    const call = (msg, move) => new Promise((ok, no) => { wait.set(++id, {ok, no}); w.postMessage({...msg, id}, move || []); });
+    call({init: true}).then(() => ok({detect: async v => { const bitmap = await createImageBitmap(v); return call({bitmap}, [bitmap]); }}))
+      .catch(e => { w.terminate(); no(e); });
+  });
+}
+async function mainDetector() {
   await ensureTf();
   await loadScript('/static/vendor/coco-ssd.min.js');
-  model = await cocoSsd.load({modelUrl: '/static/vendor/coco/model.json'});
-  return model;
+  return cocoSsd.load({modelUrl: '/static/vendor/coco/model.json'});
+}
+let modelReady = null;
+function loadModel() {
+  if (!modelReady) modelReady = (async () => {
+    await checkAssets();
+    try { model = await workerDetector(); } catch (e) { console.warn('Nhận diện trên luồng chính:', e.message); model = await mainDetector(); }
+  })().catch(e => { modelReady = null; throw e; });
+  return modelReady;
 }
 
 // ===== Day vat moi: dac trung MobileNet + KNN (hoc ngay tren dien thoai, luu tren server) =====
@@ -178,24 +200,37 @@ function stopShoot() { if (burst) { clearInterval(burst); burst = null; schedule
 $('btnShot').addEventListener('pointerdown', startShoot);
 window.__teach = capture; window.__classify = classifyCustom;   // dung cho kiem thu
 
+let session = 0;                       // moi lan bat camera la 1 phien; vong lap cua phien cu tu thoat
 async function startCam() {
+  let my;
   try {
     if (!navigator.mediaDevices) throw new Error('Cần mở trang bằng HTTPS (https://...:8443) để dùng camera.');
-    stopCam(true);
+    stopCam(true); my = session;
+    const got = await navigator.mediaDevices.getUserMedia({audio: false,
+      video: {facingMode: facing, width: {ideal: 640}, height: {ideal: 480}, frameRate: {ideal: 30, max: 30}}});
+    if (my !== session) { got.getTracks().forEach(t => t.stop()); return; }
+    stream = got; vid.srcObject = stream; await vid.play();
+    if (my !== session) return;
+    running = true; keepAwake(); sendLoop(my);          // co hinh va phat ngay, khong cho nap model
+    if (!model) say('⏳ Đang phát hình. Đang nạp model nhận diện (lần đầu mất vài giây)...');
     await loadModel();
-    stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: facing, width: {ideal: 640}}, audio: false});
-    vid.srcObject = stream; await vid.play();
-    running = true; say('✅ Đang nhận diện...'); loop();
-    clearInterval(pushTimer); pushTimer = setInterval(pushFrame, 120);   // video gui theo nhip rieng, khong doi model nhan dien
-  } catch (e) { say('⚠️ ' + e.message, true); }
+    if (my !== session) return;
+    say('✅ Đang nhận diện...'); loop(my);
+  } catch (e) { if (my === undefined || my === session) say('⚠️ ' + e.message, true); }
 }
 function stopCam(keepMsg) {
-  running = false; clearInterval(pushTimer);
+  running = false; session++; lastMine = null;
   if (stream) stream.getTracks().forEach(t => t.stop());
-  stream = null; vid.srcObject = null;
+  stream = null; vid.srcObject = null; $('fps').textContent = '';
+  if (wake) { wake.release().catch(() => {}); wake = null; }
   cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
   if (!keepMsg) { say('Đã tắt camera.'); $('now').textContent = ''; }
 }
+let wake = null;
+async function keepAwake() {           // man hinh tat thi camera cung dung
+  try { const w = await navigator.wakeLock.request('screen'); if (running) wake = w; else w.release(); } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (running && document.visibilityState === 'visible') keepAwake(); });
 function flipCam() { facing = facing === 'environment' ? 'user' : 'environment'; if (stream) startCam(); }
 
 function speakName(name) {
@@ -203,36 +238,79 @@ function speakName(name) {
   const u = new SpeechSynthesisUtterance(name); u.lang = 'vi-VN'; speechSynthesis.speak(u);
 }
 
-async function loop() {
-  while (running) {
+let lastMine = null, lastMineAt = 0;
+async function loop(my) {
+  while (my === session) {
     const t0 = performance.now();
     try {
       if (vid.videoWidth) {
         const min = $('minScore').value / 100;
         const preds = (await model.detect(vid, 20)).filter(p => p.score >= min);
-        render(preds, await classifyCustom());
+        if (t0 - lastMineAt > 500) { lastMineAt = t0; lastMine = await classifyCustom(); }
+        if (my !== session) return;
+        render(preds, lastMine);
       }
-    } catch (e) { say('⚠️ Lỗi nhận diện: ' + e.message, true); running = false; break; }
-    await new Promise(r => setTimeout(r, Math.max(30, 150 - (performance.now() - t0))));
+    } catch (e) { if (my === session) say('⚠️ Lỗi nhận diện: ' + e.message + ' (hình vẫn phát)', true); return; }
+    // nghi it nhat bang thoi gian vua chay: nhuong nua GPU cho viec ve va nen anh
+    await new Promise(r => setTimeout(r, Math.max(100, performance.now() - t0)));
   }
 }
 
-let pushing = false, lastPush = 0, pushTimer = null;
-const off = document.createElement('canvas');
-async function pushFrame() {          // ghep khung hinh + khung nhan dien thanh 1 anh JPEG gui len server (~8 khung/giay)
-  if (!$('live').checked || pushing || performance.now() - lastPush < 110 || !vid.videoWidth) return;
-  pushing = true; lastPush = performance.now();
+// ===== Phat hinh len server: gui song song nhieu khung, tu giam/tang chat luong theo mang =====
+const LEVELS = [[640, .6], [640, .45], [480, .5], [400, .45], [320, .4]];   // [be ngang, chat luong JPEG]
+const MAX_INFLIGHT = 5;                // trinh duyet cho 6 ket noi/server, chua 1 cho cac lenh khac
+const spare = [], streamId = Math.random().toString(36).slice(2, 10);
+let inflight = 0, seq = 0, level = 0, stat = null;
+
+function sendLoop(my) {
+  stat = {t: performance.now(), cam: 0, sent: 0, full: 0, lat: 0, good: 0, tried: null, hold: 0};
+  let last = 0;
+  const next = vid.requestVideoFrameCallback ? f => vid.requestVideoFrameCallback(f) : f => requestAnimationFrame(f);
+  const tick = () => {
+    if (my !== session) return;
+    next(tick);
+    const now = performance.now();
+    if (now - last < 25) return;       // tran ~30 khung/giay
+    last = now; stat.cam++;
+    if ($('live').checked && vid.videoWidth) { if (inflight < MAX_INFLIGHT) pushFrame(); else stat.full++; }
+    if (now - stat.t >= 1000) tune(now);
+  };
+  next(tick);
+}
+async function pushFrame() {           // ghep khung hinh + khung nhan dien thanh 1 anh JPEG
+  inflight++;
+  const n = ++seq, c = spare.pop() || document.createElement('canvas'), stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 3000);
   try {
-    const W = Math.min(640, vid.videoWidth), H = Math.round(vid.videoHeight * W / vid.videoWidth);
-    off.width = W; off.height = H;
-    const x = off.getContext('2d'); x.drawImage(vid, 0, 0, W, H); x.drawImage(cv, 0, 0, W, H);
-    const blob = await new Promise(r => off.toBlob(r, 'image/jpeg', 0.6));
-    await fetch('/api/camera/frame', {method: 'POST', headers: {'Content-Type': 'image/jpeg'}, body: blob});
-  } catch {} finally { pushing = false; }
+    const [w, q] = LEVELS[level], W = Math.min(w, vid.videoWidth), H = Math.round(vid.videoHeight * W / vid.videoWidth);
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    const x = c.getContext('2d', {alpha: false}); x.drawImage(vid, 0, 0, W, H); x.drawImage(cv, 0, 0, W, H);
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', q));
+    const t = performance.now();
+    const res = await fetch('/api/camera/frame', {method: 'POST', body: blob, signal: stop.signal,
+      headers: {'Content-Type': 'image/jpeg', 'X-Stream': streamId, 'X-Seq': n}});
+    if (res.ok) { stat.sent++; stat.lat += performance.now() - t; }
+  } catch {} finally { clearTimeout(timer); spare.push(c); inflight--; }
+}
+function tune(now) {                   // moi giay: do toc do that roi chinh muc chat luong
+  const s = (now - stat.t) / 1000, cam = stat.cam / s, sent = stat.sent / s, lat = stat.sent ? stat.lat / stat.sent : 0;
+  let {good, tried, hold} = stat;
+  if ($('live').checked) {
+    const slow = (stat.full > stat.cam * .2 && sent < 20) || lat > 400;
+    if (tried && tried.wait) tried = {...tried, wait: false};            // giay dau sau khi giam con lan khung cu, chua danh gia
+    else if (tried) {
+      if (sent < tried.sent * 1.15 && lat > tried.lat * .85) { level = tried.level; hold = now + 15000; }   // giam anh khong giup gi: mang tre chu khong nghen
+      tried = null;
+    }
+    else if (slow && now > hold && level < LEVELS.length - 1) { tried = {level, sent, lat, wait: true}; level++; good = 0; }
+    else if (!slow && lat < 250 && level > 0 && ++good >= 5) { level--; good = 0; }
+    $('fps').textContent = `📡 ${Math.round(sent)}/${Math.round(cam)} khung/s · ${LEVELS[level][0]}px · ${Math.round(lat)}ms`;
+  } else $('fps').textContent = `📷 ${Math.round(cam)} khung/s`;
+  stat = {t: now, cam: 0, sent: 0, full: 0, lat: 0, good, tried, hold};
 }
 
 function render(preds, mine) {
-  cv.width = vid.videoWidth; cv.height = vid.videoHeight;
+  if (cv.width !== vid.videoWidth || cv.height !== vid.videoHeight) { cv.width = vid.videoWidth; cv.height = vid.videoHeight; }
   const x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height);
   const fs = Math.max(14, Math.round(cv.width / 28)); x.font = `bold ${fs}px sans-serif`; x.textBaseline = 'top';
   const counts = {};
