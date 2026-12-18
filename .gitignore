@@ -8,3 +8,10 @@ voice_ai/cert.pem
 voice_ai/static/vendor/
 voice_ai/custom_objects.json
 voice_ai/models/
+
+# Tai lieu nop bai (chi giu tren may, khong dua len GitHub)
+poster/
+*.pptx
+*.pdf
+*.docx
+*.doc
